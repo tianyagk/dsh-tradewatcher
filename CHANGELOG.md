@@ -11,6 +11,29 @@
 
 ---
 
+## v0.263.0 — 棱镜 R-01～R-26 优化落地
+
+`npm run check` 全量 + build 73 + tsc 0。
+
+### 账本/状态
+- R-01 `limits.byIndustry` 回显只认 settings；R-02 T 日上限只按计划计数，不再 results+done 重复；
+- R-03 强制回补写 `trades`（forced:true）；R-04 一腿成交+一腿撤单显示 `open-filled`；
+- R-05 T 上下文列 open-filled 与两腿状态，pending 行带 `[T]`。
+
+### 数据/上下文
+- R-06 外盘代码换成实测可用（原油/白银/欧洲）；R-11 行情带观测时刻；
+- R-07 保存模型同时校验 model；R-08 PlanState 只记本轮主单；R-09 写失败进 run.error；
+- R-10 新闻 24h 全量进提示词；R-12 强制规则抽到 `prismDecisionRules.ts`；
+- R-13 `decisionProblems` 写入 `run.noteProblems`；R-14 预算可配置（settings/action budget）；
+- R-21 PlanState 7 天保留；R-22 模型目录缓存 5s；R-23 run.usage 字符统计。
+
+### UI
+- R-15 决策流依据显示撤单原因；R-16 窄屏结果金额并入名称；R-17 决策流渐隐/细滚动条/展开按钮置顶；
+- R-18 决策流按内容签名 memo、AutoTModal React.memo；R-19 胜率统一 1 位小数；
+- R-24 删除重复 clamp 规则；R-25 模型下拉限宽；R-26 旧审计文档加历史基线说明。
+
+### 验证
+`npm run check` **2035 / 2035 × 2 时区** + build 73 + `tsc` 0。
 ## v0.262.0 — 棱镜决策引擎可选模型（与宿主 dsh 一致）
 
 `npm run check` 全量 + build（73 项）+ `tsc` 0。

@@ -1,5 +1,7 @@
 # 自动做T 宿主实现审计（AUDIT-AUTOT-HOST）
 
+> **历史基线说明（2026-11-29）**：本文写于 v0.243.2，其中部分条目已在 v0.260.0～v0.262.0 修复；当前有效审查以 `docs/REVIEW-PRISM-OPTIMIZATIONS-20261129.md` 为准，复开本文条目前先核对当前代码。
+
 - 基线：**v0.243.2 / HEAD 752a411**；`npm run check` **2062/2062**；审计开始时工作树干净。
 - 审计对象：`src/host/prismRoutes.ts`（`autoTPayloadOf` / `placeAutoTPairs` / `action:'autoT'` / run 后调用点）、`src/host/prismAccount.ts`（`matchTickLocked`、`PrismOrder` 新字段、`feesOf`）、`src/host/prismStore.ts`（`prism-autot.json`）、`src/host/prismPipeline.ts`（tPlans 契约）、`docs/DESIGN-PRISM-AUTOT-MODAL.md` v5。
 - 方法：只读代码审计；另用 `/tmp/repro-autot-store.mjs` 做了一次**不修改仓库**的双 store 复现。未改 `src/**`、未 commit、未重启。

@@ -391,7 +391,7 @@ export function autoTPayloadOf(
   settings: PrismSettings,
   account: PrismAccount,
   today: string,
-  orders: Array<{ pairId?: string; status: string }> = [],
+  orders: Array<{ pairId?: string; status: string; filledShares?: number }> = [],
   degraded = false,
 ): Record<string, unknown> {
   const cfg = settings.autoT
@@ -405,8 +405,12 @@ export function autoTPayloadOf(
   const plans = file.plans.filter((p) => p.day === today).map((p) => {
     // 委托已被撤/全部失败 ⇒ 计划如实显示 aborted，不把「等待」挂成僵尸
     const pair = orders.filter((o) => o.pairId === p.pairId)
-    const alive = pair.some((o) => o.status === 'pending' || o.status === 'filled')
-    return pair.length > 0 && !alive && (p.status === 'waiting' || p.status === 'planned') ? { ...p, status: 'aborted' as const } : p
+    const pending = pair.some((o) => o.status === 'pending')
+    const filled = pair.filter((o) => o.status === 'filled' || (o.filledShares ?? 0) > 0).length
+    const cancelled = pair.some((o) => o.status === 'cancelled' || o.status === 'rejected')
+    // R-04：一腿成交 + 另一腿撤/拒 ⇒ open-filled（不是 waiting，也不是 aborted）
+    if (filled > 0 && cancelled && !pending) return { ...p, status: 'open-filled' as const }
+    return pair.length > 0 && !pending && filled === 0 && (p.status === 'waiting' || p.status === 'planned') ? { ...p, status: 'aborted' as const } : p
   })
   const planIds = new Set(plans.map((p) => p.id))
   const trades = file.trades.filter((t) => planIds.has(t.planId))
@@ -520,9 +524,16 @@ export async function autoTContextOf(deps: PrismRouteDeps, account: PrismAccount
       return `${base}，ATR14 —（${String((error as Error)?.message ?? error).slice(0, 30)}），ATR分位 —（同上），日均振幅 —（同上）`
     }
   }))
-  const activePlans = (deps.trading?.autoT === undefined ? [] : (await deps.trading.autoT()).plans)
-    .filter((p) => p.day === today && (p.status === 'waiting' || p.status === 'planned'))
-    .map((p) => `- ${p.name}（${p.secid}）pairId=${p.pairId}：${p.direction === 'sell-first' ? '反T' : '正T'} ${p.shares} 份 @${p.buyPrice}/${p.sellPrice}；条件不变请回显该 pairId 保留，不要重挂`)
+  const autoTFile = deps.trading?.autoT === undefined ? { plans: [] } : await deps.trading.autoT()
+  const liveOrders = deps.trading?.orders === undefined ? [] : deps.trading.orders()
+  const activePlans = autoTFile.plans
+    .filter((p) => p.day === today && (p.status === 'waiting' || p.status === 'planned' || p.status === 'open-filled'))
+    .map((p) => {
+      const legs = liveOrders.filter((o) => o.pairId === p.pairId && o.channel === 'autoT')
+        .map((o) => `${o.side === 'buy' ? '买' : '卖'}${o.leg === 'close' ? '回补' : '开'} ${o.filledShares ?? 0}/${o.shares}@${o.price} ${o.status}`)
+        .join('；')
+      return `- ${p.name}（${p.secid}）pairId=${p.pairId}：${p.direction === 'sell-first' ? '反T' : '正T'} ${p.shares} 份 @${p.buyPrice}/${p.sellPrice}；状态 ${p.status}${legs === '' ? '' : `；腿：${legs}`}；条件不变回显 pairId 保留`
+    })
   return [
     `【自动做T·可计划标的】（只对这些持仓给 tPlans；指标与【因子表】同口径：已完成 bar、前复权；门槛来自引擎 ${AUTO_T_RULES.version}：ATR14 ≥${AUTO_T_RULES.minAtrPct}%、ATR 分位 ≥${AUTO_T_RULES.minAtrRank}%、日均振幅 ≥${AUTO_T_RULES.minAmpPct}%、价差 ≥${AUTO_T_RULES.minSpreadPct}%，直接用）`,
     ...lines,
@@ -535,18 +546,19 @@ export async function autoTContextOf(deps: PrismRouteDeps, account: PrismAccount
 let macroCache: { at: number; text: string } | null = null
 async function macroContextOf(deps: PrismRouteDeps): Promise<string> {
   if (macroCache !== null && Date.now() - macroCache.at < 5 * 60_000) return macroCache.text
-  const ids = ['100.SPX', '100.NDX', '100.DJI', '100.HSI', '100.N225', '100.KOSPI200', '100.UDI', '101.GC00Y', '101.CL', '101.HG00Y']
+  const ids = ['100.SPX', '100.NDX', '100.DJI', '100.HSI', '100.KOSPI200', '100.SX5E', '100.FCHI', '101.GC00Y', '101.CL00Y', '101.SI00Y', '101.HG00Y']
   const q = await (deps.quotes ?? fetchQuotes)(ids).catch(() => ({}))
   const fmt = (id: string, name: string): string => {
-    const r = (q as Record<string, { price?: number | null; pct?: number | null }>)[id]
+    const r = (q as Record<string, { price?: number | null; pct?: number | null; at?: number }>)[id]
     if (r === undefined || typeof r.price !== 'number') return `- ${name}：—（未取到）`
     const pct = typeof r.pct === 'number' ? `${r.pct >= 0 ? '+' : ''}${r.pct.toFixed(2)}%` : '—'
-    return `- ${name}：${r.price}（${pct}）`
+    const at = typeof r.at === 'number' && r.at > 0 ? ` · ${hhmmOf(r.at)}` : ''
+    return `- ${name}：${r.price}（${pct}）${at}`
   }
   const text = ['【外盘与大宗（只读事实；缺失写 —，不得用 A 股代理）】',
     fmt('100.SPX', '标普500'), fmt('100.NDX', '纳斯达克100'), fmt('100.DJI', '道指'), fmt('100.HSI', '恒生'),
-    fmt('100.N225', '日经225'), fmt('100.KOSPI200', '韩国KOSPI200'), fmt('100.UDI', '美元指数'),
-    fmt('101.GC00Y', '黄金'), fmt('101.CL', '原油'), fmt('101.HG00Y', '铜')].join('\n')
+    fmt('100.KOSPI200', '韩国KOSPI200'), fmt('100.SX5E', '欧洲斯托克50'), fmt('100.FCHI', '法国CAC40'),
+    fmt('101.GC00Y', '黄金'), fmt('101.CL00Y', '原油'), fmt('101.SI00Y', '白银'), fmt('101.HG00Y', '铜')].join('\n')
   macroCache = { at: Date.now(), text }
   return text
 }
@@ -676,7 +688,7 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
   })
   const pendingText = pending.length === 0
     ? '—'
-    : pending.map((o) => `${o.id} ${o.side === 'buy' ? '买' : '卖'} ${o.name} ${o.shares}@${o.price}`).join('\n')
+    : pending.map((o) => `${o.id}${o.channel === 'autoT' ? ` [T${o.leg === 'close' ? '回补' : '开'}]` : ''} ${o.side === 'buy' ? '买' : '卖'} ${o.name} ${o.shares}@${o.price} ${o.status}`).join('\n')
   const news = deps.store.news().items.slice().sort((a, b) => (a.time < b.time ? 1 : -1))
   const industryData = await industryDataOf(deps, account.positions.map((p) => p.secid))
   const exposure = industryExposureOf(account, accountPrices, industryData.map, deps.store.settings().industryLimits ?? {}, industryData.reason)
@@ -807,7 +819,7 @@ let catalogCache: { at: number; value: ModelCatalog } | null = null
 
 /** 宿主可用模型（60s 缓存）；拿不到 ⇒ providers 空 + error（页面退化为自由输入） */
 const modelCatalogOf = async (get: (n: string) => unknown): Promise<ModelCatalog> => {
-  if (catalogCache !== null && Date.now() - catalogCache.at < 60_000) return catalogCache.value
+  if (catalogCache !== null && Date.now() - catalogCache.at < 5_000) return catalogCache.value
   try {
     const llm = get('llm') as {
       listProviders?: () => Array<{ id?: unknown; name?: unknown }>
@@ -1070,21 +1082,21 @@ export function applyCandidatePoolGate(dec: PrismDecision, pool: ReadonlySet<str
 
 /** 每轮动作预算：新买入主单最多 4 笔、T 计划最多 2 条；卖出/平仓不受限 */
 export const ROUND_BUDGET = { maxBuyOrders: 4, maxTPlans: 2 } as const
-export function applyRoundBudget(dec: PrismDecision): PrismDecision {
+export function applyRoundBudget(dec: PrismDecision, budget: { maxBuyOrders: number; maxTPlans: number } = ROUND_BUDGET): PrismDecision {
   const orders: PrismDecision['orders'] = []
   const rejects = [...dec.rejects]
   let buys = 0
   for (const o of dec.orders) {
     if (o.side === 'buy') {
-      if (buys >= ROUND_BUDGET.maxBuyOrders) {
-        rejects.push({ ...o, reason: `本轮动作预算：新买入最多 ${ROUND_BUDGET.maxBuyOrders} 笔，本笔未提交` })
+      if (buys >= budget.maxBuyOrders) {
+        rejects.push({ ...o, reason: `本轮动作预算：新买入最多 ${budget.maxBuyOrders} 笔，本笔未提交` })
         continue
       }
       buys += 1
     }
     orders.push(o)
   }
-  const tPlans = (dec.tPlans ?? []).slice(0, ROUND_BUDGET.maxTPlans)
+  const tPlans = (dec.tPlans ?? []).slice(0, budget.maxTPlans)
   return { ...dec, orders, rejects, ...(dec.tPlans === undefined ? {} : { tPlans }) }
 }
 
@@ -1158,7 +1170,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   run.decision = applyDrawdownGate(clamped.decision, drawdown)
   run.drawdown = drawdown
   // 边界口径：用 run 触发时刻（startedAt），不是分析结束后的墙钟；14:59:09 ⇒ 14:59 可下单
-  run.decision = applyRoundBudget(applyFeeGate(run.decision, account.positions))
+  run.decision = applyRoundBudget(applyFeeGate(run.decision, account.positions), { maxBuyOrders: settingsNow.maxBuyOrdersPerRound ?? 4, maxTPlans: settingsNow.maxTPlansPerRound ?? 2 })
   const result = await placeDecision(deps.trading, run.decision, run.startedAt, quotes)
   // 保留裁剪/去重阶段的 rejects（此前被 placeDecision 的 rejects 覆盖 ⇒ 去重闸留痕会消失）
   run.decision = { ...run.decision, rejects: [...run.decision.rejects, ...result.rejects] }
@@ -1170,7 +1182,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
     updatedAt: Date.now(),
     roundType: slot === '09:30' || slot === '13:00' ? '开盘计划' : '常规执行',
     note: run.decision.note ?? null,
-    mainOrderIds: deps.trading.orders().filter((o) => o.day === dayOf(run.startedAt) && o.channel !== 'autoT').map((o) => o.id),
+    mainOrderIds: deps.trading.orders().filter((o) => o.day === dayOf(run.startedAt) && o.channel !== 'autoT' && o.decidedAt >= run.startedAt).map((o) => o.id),
     tPlanPairIds: autoTNow.plans.filter((p) => p.day === dayOf(run.startedAt) && (p.status === 'waiting' || p.status === 'planned')).map((p) => p.pairId),
   }).catch(() => undefined)
   // P0-1：`limits` 只回显 settings 的权威值（模型自报值既不参与裁剪，也不得落盘冒充上限）。
@@ -1181,6 +1193,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
       ...run.decision.limits,
       singlePct: typeof settingsNow.perStockPct === 'number' ? settingsNow.perStockPct : run.decision.limits.singlePct,
       totalPct: typeof settingsNow.maxPosPct === 'number' ? settingsNow.maxPosPct : DEFAULT_MAX_POS_PCT,
+      byIndustry: { ...(settingsNow.industryLimits ?? {}) },
     },
   }
   run.placement = result.placement
@@ -1270,7 +1283,7 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
           return
         }
         try {
-          const body = (await readBody(req)) as { op?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; action?: unknown; times?: unknown; intervalSec?: unknown; text?: unknown; slot?: unknown; capitalLimit?: unknown; orderId?: unknown; provider?: unknown; model?: unknown; industryLimits?: unknown; secid?: unknown; at?: unknown; price?: unknown; newPrice?: unknown; basis?: unknown; backupOf?: unknown; cash?: unknown } | null
+          const body = (await readBody(req)) as { op?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; action?: unknown; times?: unknown; intervalSec?: unknown; text?: unknown; slot?: unknown; capitalLimit?: unknown; orderId?: unknown; provider?: unknown; model?: unknown; industryLimits?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; secid?: unknown; at?: unknown; price?: unknown; newPrice?: unknown; basis?: unknown; backupOf?: unknown; cash?: unknown } | null
           const action = body !== null && typeof body.action === 'string' ? body.action : ''
           if (action === 'ledgerRepair') {
             // P0-2 首次修复：从 *.bak / .corrupt-* 恢复；成功后才解除 degraded
@@ -1349,6 +1362,16 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             send(res, 200, { ok: true, settings })
             return
           }
+          if (action === 'budget') {
+            const maxBuy = body?.maxBuyOrdersPerRound
+            const maxT = body?.maxTPlansPerRound
+            if (typeof maxBuy !== 'number' || !Number.isFinite(maxBuy) || maxBuy < 1 || maxBuy > 20 || typeof maxT !== 'number' || !Number.isFinite(maxT) || maxT < 1 || maxT > 10) {
+              send(res, 400, { ok: false, error: '预算非法：maxBuyOrdersPerRound 1..20 / maxTPlansPerRound 1..10' }); return
+            }
+            const settings = await store.saveBudget(Math.floor(maxBuy), Math.floor(maxT))
+            send(res, 200, { ok: true, settings })
+            return
+          }
           if (action === 'industryLimits') {
             const raw = body !== null && body.industryLimits !== null && typeof body.industryLimits === 'object' && !Array.isArray(body.industryLimits)
               ? body.industryLimits as Record<string, unknown>
@@ -1417,6 +1440,11 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             const catalog = await modelCatalogOf(deps.get)
             if (catalog.providers.length > 0 && !catalog.providers.some((p) => p.id === provider)) {
               send(res, 400, { ok: false, error: `未知 provider「${provider}」（可用：${catalog.providers.map((p) => p.id).join(' / ')}）` })
+              return
+            }
+            const known = catalog.models[provider]
+            if (known !== undefined && known.length > 0 && !known.includes(model)) {
+              send(res, 400, { ok: false, error: `未知模型「${model}」（${provider} 可用：${known.join(' / ')}）` })
               return
             }
             const settings = await store.saveModel(provider, model)

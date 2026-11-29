@@ -42,6 +42,9 @@ export interface PrismSettings {
   minCashPct?: number | null
   /** 累计回撤熔断%（v0.222.0；缺省 10，0 = 关闭该维度） */
   maxCumDDPct?: number | null
+  /** 每轮动作预算（R-14）：新买入主单上限 / T 计划上限；缺省 4 / 2 */
+  maxBuyOrdersPerRound?: number
+  maxTPlansPerRound?: number
   /** 自动做T：总开关与逐只开关（其余参数由 Agent/引擎决定，不落用户配置） */
   autoT?: { enabled: boolean; positions: Record<string, { enabled: boolean }> }
   /** 累计决策轮次（历史总数；runs 只保留最近 20 条） */
@@ -119,6 +122,10 @@ export interface PrismRun {
   analyses: PrismAnalysis[]
   summary: string | null
   error: string | null
+  /** R-13：决策自检问题（note 为空/空单未分两段等），供 UI/复盘 */
+  noteProblems?: string[]
+  /** R-23：字符级用量（token 计费前的可观测值） */
+  usage?: { inputChars: number; outputChars: number; calls: number }
 }
 
 export interface PrismModelInfo {

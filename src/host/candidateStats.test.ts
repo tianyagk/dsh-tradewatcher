@@ -43,7 +43,7 @@ test('④ 段落带口径说明：指标已算好、叙事状态由模型判断'
 })
 
 test('⑤ 提示词：orders 只能来自候选池，且要做叙事状态判断', () => {
-  const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8')
+  const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('./prismDecisionRules.ts', import.meta.url), 'utf8')
   assert.match(pipe, /【强制·候选池】/)
   assert.match(pipe, /叙事状态由你判断/)
 })

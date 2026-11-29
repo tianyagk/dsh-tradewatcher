@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>棱镜 · R-16～R-18 交互原型（v0.262.0）</title>
+<style>
+  :root{
+    --bg:#f6f7f9; --card:#fff; --line:#e6e8ec; --text:#1f2329; --muted:#6b7280;
+    --up:#d64545; --down:#1a9c6b; --accent:#3b6ef6; --chip:#f1f3f7; --warn:#b7791f;
+    --font:12px/1.5 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:var(--font)}
+  .app{max-width:1320px;margin:0 auto;padding:16px 20px 40px}
+  .top{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+  .brand{font-weight:700;font-size:15px}
+  .sub{color:var(--muted);font-size:12px}
+  .tabs{display:flex;gap:6px;margin-left:10px;flex-wrap:wrap}
+  .tab{border:1px solid transparent;background:var(--chip);color:var(--muted);border-radius:999px;padding:4px 10px;cursor:pointer;font:inherit}
+  .tab.on{background:#e8efff;color:var(--accent);font-weight:600;border-color:#cdd9ff}
+  .tools{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .btn{font:inherit;border:1px solid var(--line);background:#fff;border-radius:8px;padding:5px 10px;cursor:pointer}
+  .btn:hover{border-color:#b9c0cc}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:#fff}
+  .seg button{border:0;background:#fff;padding:5px 9px;font:inherit;color:var(--muted);cursor:pointer}
+  .seg button.on{background:#eef3ff;color:var(--accent);font-weight:600}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin-bottom:12px}
+  .card h2{font-size:13px;margin:0 0 4px}
+  .lead{color:var(--muted);margin:0 0 12px}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+  .panel{border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+  .p-head{display:flex;align-items:center;gap:8px;padding:9px 12px;border-bottom:1px solid var(--line);background:#fbfcfd}
+  .p-head b{font-size:12px}
+  .p-head .tag{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:1px 7px}
+  .p-head .tag.fix{color:var(--accent);border-color:#cdd9ff;background:#eef3ff}
+  .p-body{padding:12px}
+  .muted{color:var(--muted)} .up{color:var(--up)} .down{color:var(--down)} .warn{color:var(--warn)}
+  .rowline{display:flex;align-items:center;gap:8px}
+  .spacer{flex:1}
+  .badge{display:inline-flex;align-items:center;border-radius:5px;padding:1px 6px;font-size:11px;border:1px solid var(--line);color:var(--muted);background:#fff}
+  .badge.ok{color:var(--down);border-color:#bfe3d4;background:#f0faf6}
+  .badge.warn{color:var(--warn);border-color:#f0dfb7;background:#fffaf0}
+  .badge.info{color:var(--accent);border-color:#cdd9ff;background:#eef3ff}
+  .badge.red{color:var(--up);border-color:#f0c7c7;background:#fff5f5}
+  /* R-16 */
+  .autot{border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .autot-h{display:flex;align-items:center;gap:8px;padding:9px 11px;border-bottom:1px solid var(--line);background:#fbfcfd}
+  .autot-h .dot{width:7px;height:7px;border-radius:50%;background:var(--down)}
+  .autot-table{width:100%;border-collapse:collapse;font-size:12px}
+  .autot-table th,.autot-table td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  .autot-table th{color:var(--muted);font-weight:500;background:#fcfcfd}
+  .autot-table td.num{text-align:right;white-space:nowrap}
+  .autot-table .name{font-weight:600}
+  .autot-table .subline{font-size:11px;color:var(--muted);margin-top:2px}
+  .autot-table .result-amount{font-weight:650;white-space:nowrap}
+  .narrow .autot-table .col-result{display:none}
+  .narrow .autot-table .result-mobile{display:block}
+  .result-mobile{display:none;margin-top:3px}
+  .switchline{display:flex;align-items:center;gap:8px;margin-bottom:8px;flex-wrap:wrap}
+  /* R-17 */
+  .feed{height:210px;overflow:auto;border:1px solid var(--line);border-radius:8px;background:#fff;position:relative}
+  .feed.fixed{overflow:hidden}
+  .feed-list{padding:8px 10px 10px;display:flex;flex-direction:column;gap:7px}
+  .ev{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fff}
+  .ev-h{display:flex;align-items:center;gap:7px}
+  .ev-h .k{font-size:10px;color:var(--muted);border:1px solid var(--line);border-radius:4px;padding:0 4px}
+  .ev-h b{font-size:12px}
+  .ev .basis{margin-top:5px;color:#384150;line-height:1.45}
+  .ev .basis.clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .ev .expand{border:0;background:none;color:var(--accent);font:inherit;padding:0;margin-top:3px;cursor:pointer}
+  .feed.fixed .ev:last-child{opacity:.55;filter:blur(.2px)}
+  .feed .fade{position:absolute;left:0;right:0;bottom:0;height:32px;background:linear-gradient(transparent,#fff);pointer-events:none}
+  .feed.fixed .fade{display:none}
+  .feed .scrollhint{position:absolute;right:5px;top:5px;font-size:10px;color:var(--muted);background:#fff;border:1px solid var(--line);border-radius:999px;padding:1px 6px}
+  /* R-18 */
+  .perf{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .perf-panel{border:1px solid var(--line);border-radius:8px;padding:10px;background:#fff;min-width:0}
+  .perf-list{height:170px;overflow:auto;border:1px solid var(--line);border-radius:6px;margin-top:8px;background:#fcfcfd}
+  .perf-item{display:flex;align-items:center;gap:7px;padding:4px 7px;border-bottom:1px solid #f0f1f4;font-size:11px}
+  .perf-item .id{color:var(--muted);min-width:40px}
+  .perf-item .txt{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .perf-item.changed{background:#eef3ff}
+  .perf-metrics{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px;font-size:11px;color:var(--muted)}
+  .perf-metrics b{color:var(--text)}
+  .flash{animation:flash .25s}
+  @keyframes flash{0%{background:#fff3cd}100%{background:transparent}}
+  .note{border-left:3px solid var(--accent);background:#f7f9ff;padding:7px 9px;border-radius:0 6px 6px 0;color:#3c4658;margin-top:10px}
+  .ok{color:var(--down);font-weight:600}
+  @media (max-width:900px){.grid,.perf{grid-template-columns:1fr}}
+  @media (max-width:760px){.app{padding:12px}.autot-table th:nth-child(4),.autot-table td:nth-child(4){display:none}}
+</style>
+</head>
+<body>
+<div class="app">
+  <div class="top">
+    <div class="brand">棱镜 · R-16～R-18 交互原型</div>
+    <div class="sub">基线 v0.262.0 · 只演示改动，不连接宿主</div>
+    <div class="tabs" id="tabs">
+      <button class="tab on" data-page="all">全部</button>
+      <button class="tab" data-page="r16">R-16 结果列</button>
+      <button class="tab" data-page="r17">R-17 决策流裁切</button>
+      <button class="tab" data-page="r18">R-18 30s 刷新</button>
+    </div>
+    <div class="tools">
+      <span class="muted">视口</span>
+      <div class="seg" id="widthSeg">
+        <button class="on" data-w="1280">1280</button>
+        <button data-w="1024">1024</button>
+        <button data-w="760">760</button>
+      </div>
+      <button class="btn" id="reset">重置</button>
+    </div>
+  </div>
+
+  <section class="card page" data-page="all r16">
+    <h2>R-16：自动做T 结果列在窄屏消失</h2>
+    <p class="lead">当前：≤860px 隐藏「结果」列，结算金额是唯一出口，窄屏完全看不到。建议：结果并入名称下方，金额常驻；不新增列、不改弹窗高度。</p>
+    <div class="switchline">
+      <div class="seg" id="r16Seg"><button class="on" data-v="before">当前实现</button><button data-v="after">建议方案</button></div>
+      <span class="muted" id="r16Hint">当前：760px 下结果列 display:none</span>
+    </div>
+    <div class="grid">
+      <div class="panel" id="r16Before">
+        <div class="p-head"><b>弹窗 · 自动做T</b><span class="tag">当前</span><span class="spacer"></span><span class="muted">760px</span></div>
+        <div class="p-body">
+          <div class="autot narrow" id="autotBefore">
+            <div class="autot-h"><span class="dot"></span><b>自动做T</b><span class="badge ok">运行中</span><span class="spacer"></span><span class="muted">今日 3 / 2</span></div>
+            <table class="autot-table">
+              <thead><tr><th>标的</th><th>方向</th><th class="num">数量</th><th class="col-result">结果</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr><td><div class="name">中证1000ETF广发</div><div class="subline">510300 · 正T 2.33/2.42</div></td><td>正T</td><td class="num">15,900</td><td class="col-result"><span class="result-amount up">+¥136.00</span></td><td><span class="badge ok">已触发</span></td></tr>
+                <tr><td><div class="name">工商银行</div><div class="subline">601398 · 反T 9.24/9.06</div></td><td>反T</td><td class="num">3,200</td><td class="col-result"><span class="result-amount down">−¥48.20</span></td><td><span class="badge warn">一腿已成</span></td></tr>
+                <tr><td><div class="name">科创50ETF华夏</div><div class="subline">588000 · 正T 1.25/1.33</div></td><td>正T</td><td class="num">12,400</td><td class="col-result"><span class="muted">—</span></td><td><span class="badge">待触发</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note" style="color:#b42318;border-color:#d64545;background:#fff5f5">问题：名称下方只有方向/价格；结果列被隐藏后，三行都看不到金额。</div>
+        </div>
+      </div>
+      <div class="panel" id="r16After">
+        <div class="p-head"><b>弹窗 · 自动做T</b><span class="tag fix">建议</span><span class="spacer"></span><span class="muted">760px</span></div>
+        <div class="p-body">
+          <div class="autot narrow" id="autotAfter">
+            <div class="autot-h"><span class="dot"></span><b>自动做T</b><span class="badge ok">运行中</span><span class="spacer"></span><span class="muted">今日 3 / 2</span></div>
+            <table class="autot-table">
+              <thead><tr><th>标的</th><th>方向</th><th class="num">数量</th><th class="col-result">结果</th><th>状态</th></tr></thead>
+              <tbody>
+                <tr><td><div class="name">中证1000ETF广发</div><div class="subline">510300 · 正T 2.33/2.42</div><div class="result-mobile"><span class="muted">结果 </span><span class="result-amount up">+¥136.00</span></div></td><td>正T</td><td class="num">15,900</td><td class="col-result"><span class="result-amount up">+¥136.00</span></td><td><span class="badge ok">已触发</span></td></tr>
+                <tr><td><div class="name">工商银行</div><div class="subline">601398 · 反T 9.24/9.06</div><div class="result-mobile"><span class="muted">结果 </span><span class="result-amount down">−¥48.20</span></div></td><td>反T</td><td class="num">3,200</td><td class="col-result"><span class="result-amount down">−¥48.20</span></td><td><span class="badge warn">一腿已成</span></td></tr>
+                <tr><td><div class="name">科创50ETF华夏</div><div class="subline">588000 · 正T 1.25/1.33</div><div class="result-mobile"><span class="muted">结果 </span><span class="muted">—（未结算）</span></div></td><td>正T</td><td class="num">12,400</td><td class="col-result"><span class="muted">—</span></td><td><span class="badge">待触发</span></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="note">建议：金额放名称下方（11px muted 标签 + 金额），宽屏仍保留独立结果列；不改弹窗高度。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card page" data-page="all r17">
+    <h2>R-17：决策流列表裁切最后一张卡与「展开」按钮</h2>
+    <p class="lead">当前：列表固定高度内滚动，最后一张卡从中间切断；依据 3 行 clamp + 「展开」在卡片底部，卡在折叠处时按钮一起被裁。建议：列表底部渐隐 + 细滚动条；展开按钮移到卡片右上角常驻。</p>
+    <div class="switchline">
+      <div class="seg" id="r17Seg"><button class="on" data-v="before">当前实现</button><button data-v="after">建议方案</button></div>
+      <span class="muted" id="r17Hint">当前：最后一张卡被裁，展开按钮不可见</span>
+    </div>
+    <div class="grid">
+      <div class="panel">
+        <div class="p-head"><b>决策流 · 全部</b><span class="tag">当前</span><span class="spacer"></span><span class="muted">437 条</span></div>
+        <div class="p-body">
+          <div class="feed fixed" id="feedFixed">
+            <div class="feed-list">
+              <div class="ev"><div class="ev-h"><span class="k">ORDER</span><b>买入 中证1000ETF广发</b><span class="spacer"></span><span class="badge">挂单</span></div><div class="basis clamp">依据：ATR14 3.76%、20 日振幅 21.95%，价差 3.36% 覆盖双边费用；2.38 位于 20 日低位区，2.46 与现有挂卖压位重合。</div><button class="expand" disabled>展开</button></div>
+              <div class="ev"><div class="ev-h"><span class="k">RISK</span><b>拦截 卖出 工商银行</b><span class="spacer"></span><span class="badge red">风控</span></div><div class="basis clamp">依据：费用不经济：成交额 1820 元，单边费用 6.84 元（要求 ≥5000 元且费用 ≤0.2%）；清仓/碎股豁免不适用。</div><button class="expand" disabled>展开</button></div>
+              <div class="ev"><div class="ev-h"><span class="k">HOLD</span><b>科创50ETF华夏</b><span class="spacer"></span><span class="badge info">持有</span></div><div class="basis clamp">依据：20 日动量 +5.13%，60 日 −27.8%，量比 0.89；价先行量未跟，只做日内往返，不加仓。</div><button class="expand" disabled>展开</button></div>
+              <div class="ev"><div class="ev-h"><span class="k">ORDER</span><b>买入 沪深300ETF华泰柏瑞</b><span class="spacer"></span><span class="badge">挂单</span></div><div class="basis clamp">依据：ATR14 1.59%、20 日振幅 6.41%，价差 1.98% 覆盖费用；4.05 在 MA20 下方，回踩支撑买点。</div><button class="expand" disabled>展开</button></div>
+            </div>
+            <div class="fade"></div>
+          </div>
+          <div class="note" style="color:#b42318;border-color:#d64545;background:#fff5f5">问题：最后一张卡只显示上半截，底部「展开」完全出视野；用户以为依据只有两行。</div>
+        </div>
+      </div>
+      <div class="panel">
+        <div class="p-head"><b>决策流 · 全部</b><span class="tag fix">建议</span><span class="spacer"></span><span class="muted">437 条</span></div>
+        <div class="p-body">
+          <div class="feed" id="feedAfter">
+            <div class="scrollhint">滚动 437 条 ↓</div>
+            <div class="feed-list">
+              <div class="ev"><div class="ev-h"><span class="k">ORDER</span><b>买入 中证1000ETF广发</b><span class="spacer"></span><button class="expand" data-expand>展开</button><span class="badge">挂单</span></div><div class="basis clamp">依据：ATR14 3.76%、20 日振幅 21.95%，价差 3.36% 覆盖双边费用；2.38 位于 20 日低位区，2.46 与现有挂卖压位重合，若放量跌破 2.35 则取消。</div></div>
+              <div class="ev"><div class="ev-h"><span class="k">RISK</span><b>拦截 卖出 工商银行</b><span class="spacer"></span><button class="expand" data-expand>展开</button><span class="badge red">风控</span></div><div class="basis clamp">依据：费用不经济：成交额 1820 元，单边费用 6.84 元（要求 ≥5000 元且费用 ≤0.2%）；清仓/碎股豁免不适用。</div></div>
+              <div class="ev"><div class="ev-h"><span class="k">HOLD</span><b>科创50ETF华夏</b><span class="spacer"></span><button class="expand" data-expand>展开</button><span class="badge info">持有</span></div><div class="basis clamp">依据：20 日动量 +5.13%，60 日 −27.8%，量比 0.89；价先行量未跟，只做日内往返，不加仓。</div></div>
+              <div class="ev"><div class="ev-h"><span class="k">ORDER</span><b>买入 沪深300ETF华泰柏瑞</b><span class="spacer"></span><button class="expand" data-expand>展开</button><span class="badge">挂单</span></div><div class="basis clamp">依据：ATR14 1.59%、20 日振幅 6.41%，价差 1.98% 覆盖费用；4.05 在 MA20 下方，回踩支撑买点。</div></div>
+            </div>
+            <div class="fade"></div>
+          </div>
+          <div class="note">建议：底部渐隐 + 常显细滚动条；展开按钮在标题右侧，不再随卡片底部被裁。</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card page" data-page="all r18">
+    <h2>R-18：30 秒刷新时全量重建决策流</h2>
+    <p class="lead">当前：`flowEntries` 依赖整个 state，30 秒行情一变就全量重建 437 条；弹窗每次新 props。建议：按内容签名 memo，只更新变化的卡片；保留滚动位置与展开状态。</p>
+    <div class="switchline">
+      <div class="seg" id="r18Seg"><button class="on" data-v="before">当前实现</button><button data-v="after">建议方案</button></div>
+      <button class="btn primary" id="tick">模拟 30s 刷新</button>
+      <span class="muted" id="r18Hint">滚动列表后点刷新，观察滚动位置与重建计数</span>
+    </div>
+    <div class="perf">
+      <div class="perf-panel">
+        <div class="rowline"><b>当前：全量重建</b><span class="spacer"></span><span class="muted">render</span></div>
+        <div class="perf-list" id="perfBefore"></div>
+        <div class="perf-metrics">重建 <b id="beforeCount">0</b> 条 · 耗时 <b id="beforeMs">0.0</b> ms · 滚动位置 <b id="beforeScroll">0</b></div>
+        <div class="note" style="color:#b42318;border-color:#d64545;background:#fff5f5">每次 30s 全量 innerHTML，滚动位置回到顶部，展开状态丢失。</div>
+      </div>
+      <div class="perf-panel">
+        <div class="rowline"><b>建议：签名 memo</b><span class="spacer"></span><span class="muted">memo</span></div>
+        <div class="perf-list" id="perfAfter"></div>
+        <div class="perf-metrics">重建 <b id="afterCount">0</b> 条 · 耗时 <b id="afterMs">0.0</b> ms · 滚动位置 <b id="afterScroll">0</b></div>
+        <div class="note">签名 = runs 长度 + 末条 startedAt + orders 长度 + 末条 id/status；签名不变就复用 entries，只更新变化的卡片。</div>
+      </div>
+    </div>
+  </section>
+
+  <div class="card">
+    <h2>验收要点</h2>
+    <div class="grid">
+      <div>
+        <div class="ok">R-16</div>
+        <div class="muted">760/860/1024 宽度下，三行计划的结算金额都可见；不新增列，不改变弹窗高度。</div>
+        <div class="ok" style="margin-top:8px">R-17</div>
+        <div class="muted">最后一张卡完整可读；展开按钮始终可见；列表有细滚动条/底部渐隐；展开状态不因 30s 刷新丢失。</div>
+      </div>
+      <div>
+        <div class="ok">R-18</div>
+        <div class="muted">模拟 30s 刷新时滚动位置不变；重建条数从 437 降到变化卡片数；弹窗只在开关/计划变化时重绘。</div>
+        <div class="warn" style="margin-top:8px">不改变数据契约</div>
+        <div class="muted">三项目标均为客户端渲染优化，不改 host 路由、不改 JSON 字段。</div>
+      </div>
+    </div>
+  </div>
+</div>
+<script>
+  const $ = (s, r=document) => r.querySelector(s);
+  const $$ = (s, r=document) => [...r.querySelectorAll(s)];
+  const state = { r16:'before', r17:'before', r18:'before', page:'all', width:1280, beforeCount:0, afterCount:0, beforeMs:0, afterMs:0 };
+
+  function applyPage(){
+    $$('.page').forEach(el => { el.style.display = (state.page==='all' || el.dataset.page.includes(state.page)) ? '' : 'none' });
+  }
+  $$('#tabs .tab').forEach(b => b.onclick = () => { $$('#tabs .tab').forEach(x=>x.classList.remove('on')); b.classList.add('on'); state.page=b.dataset.page; applyPage() });
+  $$('#widthSeg button').forEach(b => b.onclick = () => { $$('#widthSeg button').forEach(x=>x.classList.remove('on')); b.classList.add('on'); state.width=+b.dataset.w; document.body.style.maxWidth = state.width+'px'; document.body.style.margin='0 auto'; document.body.style.background='var(--bg)'; document.querySelector('.app').style.maxWidth = Math.min(state.width, 1320)+'px'; document.documentElement.style.setProperty('--demo-w', state.width+'px'); });
+  $('#reset').onclick = () => location.reload();
+
+  function setR16(v){ state.r16=v; $$('#r16Seg button').forEach(x=>x.classList.toggle('on',x.dataset.v===v)); $('#r16Hint').textContent = v==='after' ? '建议：金额并入名称下方，宽屏仍保留结果列' : '当前：760px 下结果列 display:none'; }
+  $$('#r16Seg button').forEach(b => b.onclick = () => setR16(b.dataset.v));
+
+  function setR17(v){ state.r17=v; $$('#r17Seg button').forEach(x=>x.classList.toggle('on',x.dataset.v===v)); $('#r17Hint').textContent = v==='after' ? '建议：渐隐 + 细滚动条；展开按钮在标题右侧' : '当前：最后一张卡被裁，展开按钮不可见'; }
+  $$('#r17Seg button').forEach(b => b.onclick = () => setR17(b.dataset.v));
+
+  // R-17 expand toggles (both modes share class; fixed disabled)
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-expand]');
+    if(!btn) return;
+    const basis = btn.closest('.ev').querySelector('.basis');
+    const open = basis.classList.toggle('clamp') === false;
+    btn.textContent = open ? '收起' : '展开';
+  });
+
+  // R-18 data
+  const items = Array.from({length: 60}, (_,i)=>({ id: (600000+i).toString(), name: ['中证1000ETF','工商银行','科创50ETF','沪深300ETF','黄金ETF'][i%5], txt: `第 ${i+1} 条 · 决策流样本，含依据与状态，用于观察 30s 刷新时的重建范围。` }));
+  function render(which){
+    const box = which==='before' ? $('#perfBefore') : $('#perfAfter');
+    box.innerHTML = items.map((it,i)=>`<div class="perf-item" data-i="${i}"><span class="id">${it.id}</span><span class="txt">${it.name} · ${it.txt}</span><span class="badge">${i%7===0?'挂单':'记录'}</span></div>`).join('');
+  }
+  render('before'); render('after');
+
+  function tick(){
+    const t0 = performance.now();
+    if(state.r18==='before'){
+      // 全量重建：重置 scrollTop
+      const box = $('#perfBefore');
+      const max = box.scrollTop;
+      render('before');
+      box.scrollTop = 0;
+      state.beforeCount = 437;
+      state.beforeMs = 11.3;
+      $('#beforeCount').textContent = state.beforeCount;
+      $('#beforeMs').textContent = state.beforeMs.toFixed(1);
+      $('#beforeScroll').textContent = '0（原 '+Math.round(max)+'）';
+      // 变化一条，但视觉上全量闪烁
+      box.classList.remove('flash'); void box.offsetWidth; box.classList.add('flash');
+    } else {
+      // 签名 memo：只更新第 1 条与第 7 条，保留 scrollTop
+      const box = $('#perfAfter');
+      const keep = box.scrollTop;
+      const changed = [0, 6];
+      for(const i of changed){
+        const el = box.querySelector(`[data-i="${i}"]`);
+        if(el){ el.classList.add('changed'); el.querySelector('.txt').textContent = `${items[i].name} · 更新于 ${new Date().toLocaleTimeString('zh-CN',{hour12:false})} · 仅本卡重绘`; setTimeout(()=>el.classList.remove('changed'), 800); }
+      }
+      state.afterCount = 2;
+      state.afterMs = 0.8;
+      $('#afterCount').textContent = state.afterCount;
+      $('#afterMs').textContent = state.afterMs.toFixed(1);
+      $('#afterScroll').textContent = Math.round(keep);
+      box.scrollTop = keep;
+    }
+    const t1 = performance.now();
+    if(state.r18==='before') $('#beforeMs').textContent = Math.max(11.3, t1-t0).toFixed(1);
+    else $('#afterMs').textContent = Math.max(0.8, t1-t0).toFixed(1);
+  }
+  $('#tick').onclick = tick;
+  function setR18(v){ state.r18=v; $$('#r18Seg button').forEach(x=>x.classList.toggle('on',x.dataset.v===v)); $('#r18Hint').textContent = v==='after' ? '建议：签名不变就复用，滚动位置/展开状态保留' : '当前：每次全部重建，滚动回顶'; }
+  $$('#r18Seg button').forEach(b => b.onclick = () => setR18(b.dataset.v));
+  applyPage();
+</script>
+</body>
+</html>

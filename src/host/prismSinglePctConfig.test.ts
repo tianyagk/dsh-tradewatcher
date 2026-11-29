@@ -41,7 +41,7 @@ test('③ 没配置时回落到模型自报的 20%：25% 的持仓直接触发',
 })
 
 test('④ 提示词：单票以配置为准 + 配置段进入上下文', () => {
-  const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8')
+  const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('./prismDecisionRules.ts', import.meta.url), 'utf8')
   assert.match(pipe, /【强制·单票以配置为准】/)
   assert.match(pipe, /limits\.singlePct 必须等于【约束（用户配置，硬边界）】/)
   const routes = readFileSync(new URL('./prismRoutes.ts', import.meta.url), 'utf8')

@@ -32,7 +32,7 @@ import { beijingIsoOf, dayOf, parseMarketStamp } from './time.ts'
 
 const DEFAULT_STATUS: PrismNewsStatus = { state: 'idle', pages: 0, lastSeenId: null, fetchedAt: null, reason: null, items: 0 }
 
-const defaultSettings = (): PrismSettings => ({ times: [...PRISM_DEFAULT_TIMES], intervalSec: PRISM_DEFAULT_INTERVAL_SEC, lastFired: {}, model: null, capital: PRISM_DEFAULT_CAPITAL, participationRate: 0.1, industryLimits: {} })
+const defaultSettings = (): PrismSettings => ({ times: [...PRISM_DEFAULT_TIMES], intervalSec: PRISM_DEFAULT_INTERVAL_SEC, lastFired: {}, model: null, capital: PRISM_DEFAULT_CAPITAL, participationRate: 0.1, industryLimits: {}, maxBuyOrdersPerRound: 4, maxTPlansPerRound: 2 })
 
 /** 合法决策周期：只认 `PRISM_INTERVAL_OPTIONS`（300 / 600 / 1200 / 1800 / 3600）；其余（含旧文件缺字段、旧的 900）⇒ 600 */
 const intervalSecOf = (v: unknown): number => (
@@ -136,7 +136,7 @@ export class PrismStore {
   }
 
   private async loadSettings(): Promise<void> {
-    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown }>('prism-settings.json')
+    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown }>('prism-settings.json')
     if (disk === null) return
     // 严格 HH:MM（旧正则 ^\d{2}:\d{2}$ 会放过 99:99）
     const times = Array.isArray(disk.times) ? disk.times.filter((t): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) : []
@@ -198,6 +198,8 @@ export class PrismStore {
       // v0.224.1：这两个字段以前没进 init ⇒ 每次重启都丢（回撤闸门基线失效、累计阈值回默认）
       maxCumDDPct: pctOrNull(disk.maxCumDDPct),
       gateBaseAt: typeof disk.gateBaseAt === 'number' && Number.isFinite(disk.gateBaseAt) && disk.gateBaseAt > 0 ? disk.gateBaseAt : undefined,
+      maxBuyOrdersPerRound: typeof disk.maxBuyOrdersPerRound === 'number' && disk.maxBuyOrdersPerRound >= 1 && disk.maxBuyOrdersPerRound <= 20 ? Math.floor(disk.maxBuyOrdersPerRound) : 4,
+      maxTPlansPerRound: typeof disk.maxTPlansPerRound === 'number' && disk.maxTPlansPerRound >= 1 && disk.maxTPlansPerRound <= 10 ? Math.floor(disk.maxTPlansPerRound) : 2,
       ...(autoT === undefined ? {} : { autoT }),
     }
   }
@@ -229,7 +231,7 @@ export class PrismStore {
     const planDisk = await this.loadJson<{ plan?: unknown }>('prism-plan.json')
     if (planDisk !== null && typeof planDisk.plan === 'object' && planDisk.plan !== null) {
       const p = planDisk.plan as Record<string, unknown>
-      if (typeof p['day'] === 'string' && typeof p['updatedAt'] === 'number') {
+      if (typeof p['day'] === 'string' && typeof p['updatedAt'] === 'number' && p['day'] >= dayOf(Date.now() - 7 * 86_400_000)) {
         this.planStateValue = {
           day: p['day'], updatedAt: p['updatedAt'], roundType: typeof p['roundType'] === 'string' ? p['roundType'] : '常规执行',
           note: typeof p['note'] === 'string' ? p['note'] : null,
@@ -263,6 +265,15 @@ export class PrismStore {
   }
 
   /** 写入自动做T 账本（计划/成交/结算）；与主三账本分开，失败不影响主账 */
+  /** R-14：保存每轮动作预算（新买入主单 / T 计划上限） */
+  async saveBudget(maxBuyOrdersPerRound: number, maxTPlansPerRound: number): Promise<PrismSettings> {
+    this.settingsValue = { ...this.settingsValue, maxBuyOrdersPerRound, maxTPlansPerRound }
+    await updateJsonLocked(this.pathOf('prism-settings.json'), () => ({ v: 1, ...this.settingsValue })).catch((error) => {
+      this.guard.markUnreadable(this.pathOf('prism-settings.json'), error)
+    })
+    return this.settings()
+  }
+
   async saveAutoT(next: AutoTFile): Promise<void> {
     this.autoTValue = next
     await updateJsonLocked(this.pathOf('prism-autot.json'), () => ({ v: 1, ...next })).catch(() => undefined)

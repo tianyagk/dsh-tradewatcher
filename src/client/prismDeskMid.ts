@@ -287,6 +287,8 @@ export interface FlowOrderInput {
   reason?: string
   rejectReason?: string
   skipReason?: string
+  cancelReason?: string
+  cancelCode?: string
   /** 委托来源（旧订单无此字段 ⇒ 不写来源，不猜） */
   origin?: string
   /** v0.243.0：自动做T 委托（channel:'autoT'）单独进「做T」筛选 */
@@ -582,7 +584,7 @@ export function flowEntriesOf(input: {
       ...(o.channel === 'autoT' ? { channel: 'autoT' as const } : {}),
       title: `${sideLabelOf(o.side)} ${o.name} ${groupInt(o.shares)} 股`,
       action: `${sideLabelOf(o.side)} ${groupInt(o.shares)} 股 @${num2(o.price)} · ${orderStatusOf(o.status)}${tag}${src === null ? '' : ` · ${src}`}`,
-      basis: plainOf(o.rejectReason ?? o.reason ?? o.skipReason) ?? null,
+      basis: plainOf(o.rejectReason ?? o.cancelReason ?? o.reason ?? o.skipReason) ?? null,
       risk: rejected ? `风控拦截：${digestOf(o.rejectReason, 32) ?? '未给原因'}` : `风控通过 · ${orderStatusOf(o.status)}`,
       ms: null,
       review: null,

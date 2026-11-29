@@ -195,7 +195,7 @@ test('P0-5 ② 门槛数字从 AUTO_T_RULES 派生；提示词里不再硬编码
     assert.ok(text.includes(`ATR 分位 ≥${AUTO_T_RULES.minAtrRank}`), text)
     assert.ok(text.includes(`日均振幅 ≥${AUTO_T_RULES.minAmpPct}%`), text)
     assert.ok(text.includes(`价差 ≥${AUTO_T_RULES.minSpreadPct}%`), text)
-    const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8')
+    const pipe = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('./prismDecisionRules.ts', import.meta.url), 'utf8')
     assert.equal(pipe.includes('ATR14/现价 ≥1.5%'), false, '提示词不得再写死 1.5%')
     assert.equal(pipe.includes('20 日振幅 ≥3%'), false, '提示词不得再写死 3%')
   } finally {

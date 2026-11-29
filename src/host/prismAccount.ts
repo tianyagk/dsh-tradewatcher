@@ -2072,6 +2072,12 @@ async function matchTickLocked(
             const fill = { orderId: `${plan.id}-forced`, secid: plan.secid, name: plan.name, side, price: px, shares, amount: Math.round(px * shares * 100) / 100, fee, at: now, source: '1min' as const }
             account = applyFill(account, { ...(buyLeg ?? sellLeg)!, id: `${plan.id}-forced`, side, price: px, shares, status: 'pending', day }, fill)
             fills.push(fill)
+            // R-03：强制回补也写今日流水（forced:true），否则弹窗缺强平腿、无法对账
+            const tradeId = `${plan.id}-forced-${now}`
+            if (!file.trades.some((t) => t.id === tradeId)) {
+              file.trades.push({ id: tradeId, planId: plan.id, secid: plan.secid, side, shares, price: px, at: now, leg: 'close', forced: true })
+              changed = true
+            }
           } else {
             plan.failReason = '强制回补失败：缺有效现价'
           }

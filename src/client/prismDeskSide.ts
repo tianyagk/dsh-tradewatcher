@@ -201,11 +201,14 @@ export function perfCellsOf(p: PerfInput): PerfCell[] {
   const tradingDays = finite(p.tradingDays)
   return [
     { key: 'runs', label: '交易日', value: tradingDays === null ? '—' : String(Math.trunc(tradingDays)), title: '从建立模拟盘到当前的交易日数（按交易日历计算）' },
-    { key: 'hit', label: '胜率', value: signedPctOrDash(p.hitRate), title: p.hitRate === null ? '宿主样本不足，胜率不可算' : '评估窗口胜率' },
+    { key: 'hit', label: '胜率', value: winRatePctOf(p.hitRate), title: p.hitRate === null ? '宿主样本不足，胜率不可算' : '评估窗口胜率' },
     { key: 'dd', label: '回撤', value: signedPctOrDash(p.maxDrawdown), title: p.maxDrawdown === null ? '宿主未给回撤评估值' : '最大回撤' },
     { key: 'excess', label: '超额', value: signedPctOrDash(p.excessPct), title: p.excessPct === null ? '缺基准收益（净值点无沪深300收盘）' : '相对基准超额' },
   ]
 }
+
+/** 胜率统一 1 位小数（去尾 .0）；与做T胜率同口径 */
+const winRatePctOf = (v: number | null): string => (v === null ? '—' : `${v.toFixed(1).replace(/\.0$/, '')}%`)
 
 /** 绩效百分比：没有小数位修饰，`+1.24%` / `—` */
 function signedPctOrDash(v: number | null | undefined): string {

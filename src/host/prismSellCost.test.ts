@@ -16,7 +16,7 @@ import { accountSnapshotOf } from './prismRoutes.ts'
 import { applyPositionOp } from './prismDeskWrite.ts'
 import type { PrismAccount, PrismPosition } from '../shared/prism.ts'
 
-const PIPELINE = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8')
+const PIPELINE = readFileSync(new URL('./prismPipeline.ts', import.meta.url), 'utf8') + '\n' + readFileSync(new URL('./prismDecisionRules.ts', import.meta.url), 'utf8')
 
 const pos = (over: Partial<PrismPosition> = {}): PrismPosition => ({ secid: '1.601872', name: '招商轮船', qty: 89, available: 89, cost: 19.39, netCost: 1725.71, ...over } as PrismPosition)
 const acc = (): PrismAccount => ({ day: '2026-11-23', capital: 1_000_000, capitalLimit: 1_000_000, cash: 100_000, realized: 0, dayStartEquity: null, positions: [pos()] } as PrismAccount)

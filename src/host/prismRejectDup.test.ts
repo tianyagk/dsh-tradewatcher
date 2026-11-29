@@ -141,7 +141,7 @@ test('③ 原因取值：skipReason → rejectReason → 当日 rejects 对应�
 })
 
 test('④ 提示词：新增「不得重复被拒」，既有强制规则一条不少', async () => {
-  const src = readFileSync(join(process.cwd(), 'src/host/prismPipeline.ts'), 'utf8')
+  const src = readFileSync(join(process.cwd(), 'src/host/prismPipeline.ts'), 'utf8') + '\n' + readFileSync(join(process.cwd(), 'src/host/prismDecisionRules.ts'), 'utf8')
   const rules = src.match(/【强制·[^】]+】/g) ?? []
   assert.equal(rules.length, 14, '强制规则 = 风险暴露/双侧/空单说明/不得重复被拒/只认棱镜账户/止损口径/单票以配置为准/候选池/动作预算')
   for (const key of ['动作预算', 'A股制度与引擎闸门', 'note 契约', '风险暴露', '双侧', '空单说明', '不得重复被拒', '只认棱镜账户', '止损口径', '单票以配置为准', '措辞', '自动做T', '因子表']) assert.ok(rules.some((r) => r.includes(key)), `缺规则：${key}`)

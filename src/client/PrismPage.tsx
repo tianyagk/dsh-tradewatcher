@@ -216,7 +216,7 @@ export function AgentClock(): React.ReactElement {
 /** 自动做T 弹窗：只读统计 + 逐只开关（唯一人工操作） */
 interface AutoTRow { secid: string; name: string; qty: number; available: number | null; cost: number | null }
 
-function AutoTModal(props: {
+const AutoTModal = React.memo(function AutoTModal(props: {
   autoT: PrismAutoT | null
   rows: AutoTRow[]
   draft: Record<string, boolean>
@@ -320,6 +320,7 @@ function AutoTModal(props: {
                     React.createElement('span', { className: 'tw-ad-autot-code' }, codeOf(row.secid)),
                     React.createElement('span', { className: 'tw-ad-autot-qty-mobile' },
                       `底仓 ${groupOf(row.qty)} · 可卖 ${row.available === null ? '—' : groupOf(row.available)}`),
+                    React.createElement('span', { className: 'tw-ad-autot-result-mobile', title: resultTitle }, '结果 ', resultText),
                     enabled
                       ? React.createElement('span', {
                           className: 'tw-ad-autot-sub', 'data-role': 'ad-autot-pos-stat',
@@ -377,7 +378,7 @@ function AutoTModal(props: {
                   ` ${e.text}`),
                 React.createElement('span', { className: `a ${dirClass(e.tone === 'up' ? 1 : e.tone === 'down' ? -1 : 0, props.redUp)}`, title: e.kind === 'settle' ? '今日做T结算（宿主值）' : null }, e.amountText))))),
     props.error === null ? null : React.createElement('div', { className: 'tw-ad-autot-err', role: 'alert' }, props.error))))
-}
+})
 
 const FACTOR_COLS: Array<{ key: string; label: string; def: boolean; signed?: boolean }> = [
   { key: 'lastClose', label: '收盘', def: true },
@@ -820,7 +821,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   const floatSum = pnlSumOf(posRows)
 
   // ── 自动做T：持仓行 / 开关草稿 / 打开与关闭（关闭时脏值直接提交）──
-  const autoTRows: AutoTRow[] = posRows
+  const autoTRows: AutoTRow[] = React.useMemo(() => posRows
     .filter((r) => r.kind !== 'cash')
     .map((r) => ({
       secid: r.secid,
@@ -828,10 +829,10 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
       qty: r.qty,
       cost: r.cost,
       available: acctPositions.find((p) => p.secid === r.secid)?.available ?? null,
-    }))
-  const autoTSaved = autoTSwitchDraftOf(autoT, autoTRows.map((r) => r.secid))
+    })), [desk?.positions?.rows, acctPositions, totalAssets])
+  const autoTSaved = React.useMemo(() => autoTSwitchDraftOf(autoT, autoTRows.map((r) => r.secid)), [autoT, autoTRows])
   /** 草稿只存用户改过的标的；未改的永远跟随宿主最新值（弹窗开着时刷新也不会误提交旧快照） */
-  const autoTEffective = { ...autoTSaved, ...(autoTDraft ?? {}) }
+  const autoTEffective = React.useMemo(() => ({ ...autoTSaved, ...(autoTDraft ?? {}) }), [autoTSaved, autoTDraft])
   const autoTEntryStatus = autoTEntryStatusOf(autoT)
   const autoTEntryTitle = autoTEntryTitleOf(autoT)
   const loadFactors = React.useCallback(async (): Promise<void> => {
@@ -1169,6 +1170,17 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
           ])
 
   // ── 中栏 · 决策流（runs / orders / desk.holdingAnalyses 派生；七 tab 计数真实；时间倒序）──
+  // R-18：只按内容签名刷新决策流；30s 行情 tick 不应重算 437 条
+  const flowSig = React.useMemo(() => {
+    const runs = state?.state.runs ?? []
+    const orders = state?.state.orders ?? []
+    const holdings = desk?.holdingAnalyses ?? []
+    return JSON.stringify({
+      runs: [runs.length, runs.at(-1)?.startedAt ?? 0],
+      orders: orders.map((o) => `${o.id}:${o.status}:${o.filledShares ?? 0}`).join(','),
+      holdings: holdings.map((h) => (h as { at?: number }).at ?? 0).join(','),
+    })
+  }, [state?.state.runs, state?.state.orders, desk?.holdingAnalyses])
   const flowEntries = React.useMemo(
     () => flowEntriesOf({
       runs: state?.state.runs ?? [],
@@ -1176,7 +1188,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
       // v0.212.0：每个持仓一条 HOLD（`scope:'holding'`），只读派生，不写回 runs
       holdings: desk?.holdingAnalyses ?? [],
     }),
-    [state, desk?.holdingAnalyses],
+    [flowSig],
   )
   const flowCounts = React.useMemo(() => flowCountsOf(flowEntries), [flowEntries])
   const flowView = React.useMemo(() => flowWindowOf(flowEntries, flowTab), [flowEntries, flowTab])
