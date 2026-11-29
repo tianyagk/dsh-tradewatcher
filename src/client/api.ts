@@ -371,7 +371,7 @@ export const api = {
     return request(`/tradewatcher/leverage?range=${range}`)
   },
   /** 棱镜（第 9 行）：首屏状态（设置/骨架/新闻/最近运行/默认模型） */
-  prismState(): Promise<{ ok: boolean; asOf: number; state: PrismState; trading: PrismTradingState }> {
+  prismState(): Promise<{ ok: boolean; asOf: number; state: PrismState; trading: PrismTradingState; modelCatalog?: PrismState['modelCatalog'] }> {
     return requestWithTimeout('/tradewatcher/prism', undefined, 20_000)
   },
   /** 棱镜：保存时点（可增删、无上限） */

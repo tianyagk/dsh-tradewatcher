@@ -656,6 +656,32 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   const intervalSaved = intervalSecOf(settings)
   const [intervalSec, setIntervalSec] = React.useState<number>(PRISM_DEFAULT_INTERVAL_SEC)
   React.useEffect(() => { setIntervalSec(intervalSaved) }, [intervalSaved])
+  // 决策引擎：可选模型来自宿主 llm.listProviders/listModels（与 dsh 服务一致）；保存走 action:'model'
+  const modelCatalog = state?.state.modelCatalog ?? null
+  const engineProvider = state?.state.model?.provider ?? settings?.model?.provider ?? null
+  const engineModel = state?.state.model?.model ?? settings?.model?.model ?? null
+  const [engineSaving, setEngineSaving] = React.useState(false)
+  const [engineError, setEngineError] = React.useState<string | null>(null)
+  const engineOptions = React.useMemo(() => {
+    const out: Array<{ provider: string; model: string; label: string }> = []
+    for (const p of modelCatalog?.providers ?? []) {
+      for (const m of modelCatalog?.models?.[p.id] ?? []) out.push({ provider: p.id, model: m, label: `${p.name} / ${m}` })
+    }
+    if (engineProvider !== null && engineModel !== null && !out.some((x) => x.provider === engineProvider && x.model === engineModel)) {
+      out.unshift({ provider: engineProvider, model: engineModel, label: `${engineProvider} / ${engineModel}` })
+    }
+    return out
+  }, [modelCatalog, engineProvider, engineModel])
+  const submitEngine = (raw: string): void => {
+    const sep = raw.indexOf('\u0000')
+    if (sep <= 0) return
+    const provider = raw.slice(0, sep)
+    const model = raw.slice(sep + 1)
+    if (provider === engineProvider && model === engineModel) return
+    setEngineSaving(true); setEngineError(null)
+    api.prismSetModel(provider, model).then(() => refresh()).catch((e: Error) => setEngineError(e.message)).finally(() => setEngineSaving(false))
+  }
+
   // 额度以宿主 desk.limits 为准（含费用与口径修正）；本地按 qty×cost 只作兜底，二者不可混用
   const capital = desk?.limits?.limit ?? acct?.capital ?? acct?.capitalLimit ?? null
   const used = desk?.limits?.used ?? null
@@ -1352,7 +1378,15 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     React.createElement('span', { key: f.key, className: 'tw-ad-sb-item', 'data-fact': f.key, title: f.title ?? undefined },
       ...(withDot ? [React.createElement('i', { key: 'dot', className: `tw-ad-sb-dot${f.value === '—' ? ' is-na' : ''}` })] : []),
       f.label, ' ',
-      f.key === 'cycle'
+      f.key === 'engine' && engineOptions.length > 0
+        ? React.createElement('select', {
+            key: 'engine', className: 'tw-ad-sb-select', 'data-role': 'ad-engine', 'aria-label': '决策引擎模型',
+            value: engineProvider === null || engineModel === null ? '' : `${engineProvider}\u0000${engineModel}`,
+            disabled: saving || engineSaving,
+            title: engineError ?? (modelCatalog?.error ?? undefined),
+            onChange: (e: React.ChangeEvent<HTMLSelectElement>) => submitEngine(e.target.value),
+          }, ...engineOptions.map((o) => React.createElement('option', { key: `${o.provider}\u0000${o.model}`, value: `${o.provider}\u0000${o.model}` }, o.label)))
+        : f.key === 'cycle'
         ? React.createElement('select', {
             key: 'interval', className: 'tw-ad-sb-select', 'data-role': 'ad-interval', 'aria-label': '决策周期（秒）',
             value: String(intervalSec), disabled: saving,
