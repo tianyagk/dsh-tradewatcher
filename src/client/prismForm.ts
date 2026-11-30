@@ -6,6 +6,14 @@ export function bareCodeOf(code: string): string {
   return code.replace(/^\d\./, '').trim()
 }
 
+/** 表单 6 位代码 → 账户 secid（沪 60/68/51/56/58；深 00/30）；已带前缀原样返回 */
+export function secidOfCode(code: string): string {
+  const bare = bareCodeOf(code)
+  if (/^(60|68|51|56|58)\d{4}$/.test(bare)) return `1.${bare}`
+  if (/^(00|30)\d{4}$/.test(bare)) return `0.${bare}`
+  return code.trim()
+}
+
 /**
  * @param allowOddLot 修改已有持仓时允许零股（89 股这类），新增仍要求整手
  */

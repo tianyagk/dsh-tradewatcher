@@ -6,6 +6,15 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PrismAccount, PrismPosition, PrismSettings } from '../shared/prism.ts'
 
+/** 兼容表单输入：6 位代码 / 带市场前缀的 secid；无法识别返回 null */
+export function normalizeSecidInput(v: unknown): string | null {
+  const s = typeof v === 'string' ? v.trim() : ''
+  if (/^[01]\.[0-9]{6}$/.test(s)) return s
+  if (/^(60|68|51|56|58)[0-9]{4}$/.test(s)) return `1.${s}`
+  if (/^(00|30)[0-9]{4}$/.test(s)) return `0.${s}`
+  return null
+}
+
 export interface PositionInput { op?: unknown; secid?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; name?: unknown }
 
 export interface PositionOpResult {

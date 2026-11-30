@@ -31,7 +31,7 @@ import { assemblePortfolio } from './portfolio.ts'
 import { industryExposureOf, needsIndustryOf, unavailableExposure } from './prismExposure.ts'
 import { applyDrawdownGate, drawdownGateOf, evaluationOf, EVAL_MIN_SAMPLE } from './prismEval.ts'
 import { prismDeskOf } from './prismData.ts'
-import { appendPrismLedger, applyPositionOp, validateConstraints } from './prismDeskWrite.ts'
+import { appendPrismLedger, applyPositionOp, normalizeSecidInput, validateConstraints } from './prismDeskWrite.ts'
 import { dayOf, hhmmOf } from './time.ts'
 
 export interface PrismRouteDeps {
@@ -1367,7 +1367,9 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
                 if (typeof n === 'string' && n.trim() !== '') displayName = n.trim()
               } catch { /* 名称取不到不阻塞加仓，后续 repairNames 再补 */ }
             }
-            const input = { op, secid: body?.secid, shares: body?.shares, cost: body?.cost, confirm: body?.confirm, ...(displayName === undefined ? {} : { name: displayName }) }
+            const secid = normalizeSecidInput(body?.secid)
+            if (secid === null && op !== 'remove') { send(res, 400, { ok: false, error: '代码格式无法识别（支持 002050 或 0.002050）' }); return }
+            const input = { op, secid: secid ?? body?.secid, shares: body?.shares, cost: body?.cost, confirm: body?.confirm, ...(displayName === undefined ? {} : { name: displayName }) }
             const result = await deps.trading.runExclusive(async () => {
               deps.trading.assertWritable('持仓调整')
               await deps.trading.reloadForWrite()

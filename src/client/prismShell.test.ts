@@ -118,7 +118,7 @@ test('㉔ B6 三栏骨架（加载态）', () => {
 })
 
 test('㉕ B5 请求体：add/update/remove（含 confirm）', () => {
-  assert.match(PAGE, /api\.prismPosition\(\{ op: 'add', secid: draft\.code, shares: Number\(draft\.shares\)/)
+  assert.match(PAGE, /api\.prismPosition\(\{ op: 'add', secid: secidOfCode\(draft\.code\), shares: Number\(draft\.shares\)/)
   assert.match(PAGE, /op: 'remove', secid, confirm: true/)
 })
 test('㉖ B5 约束六字段请求体', () => {

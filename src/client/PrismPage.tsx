@@ -17,7 +17,7 @@ import { createPrismRefresher } from './prismRefresh.ts'
 import { createStateGate } from './prismStateGate.ts'
 import { createRequestGen } from './requestGen.ts'
 import { clampBatcher, clampOverflowApply } from './clampBatch.ts'
-import { positionErrorOf } from './prismForm.ts'
+import { positionErrorOf, secidOfCode } from './prismForm.ts'
 import { KlineChart, TrendChart } from './kline.tsx'
 import { Sparkline } from './charts.tsx'
 import { sessionOf } from './sessionAxis.ts'
@@ -733,7 +733,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   const submitAdd = (): void => {
     const bad = positionErrorOf(draft.code, Number(draft.shares))
     if (bad !== null) { setSaveErr(bad); return }
-    run(api.prismPosition({ op: 'add', secid: draft.code, shares: Number(draft.shares), cost: draft.cost === '' ? undefined : Number(draft.cost) }))
+    run(api.prismPosition({ op: 'add', secid: secidOfCode(draft.code), shares: Number(draft.shares), cost: draft.cost === '' ? undefined : Number(draft.cost) }))
   }
   const submitCons = (): void => {
     const payload = constraintPayloadOf(cons, savedLimits, LIMIT_KEYS)
