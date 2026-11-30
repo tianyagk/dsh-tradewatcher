@@ -11,6 +11,15 @@
 
 ---
 
+## v0.263.1 — 手工添加持仓补名称
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 根因：`applyPositionOp` 新增持仓时 `name: secid`，界面只显示代码；
+- 新增持仓时用行情 `name` 解析并写入；旧数据（`name === secid`）由宿主 `action:'repairNames'` 一次性补全；
+- 客户端发现缺名持仓会自动调用修复接口并刷新；
+- 测试覆盖「新增持仓带名称」。
+
 ## v0.263.0 — 棱镜 R-01～R-26 优化落地
 
 `npm run check` 全量 + build 73 + tsc 0。

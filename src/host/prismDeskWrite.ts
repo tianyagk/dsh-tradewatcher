@@ -6,7 +6,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { PrismAccount, PrismPosition, PrismSettings } from '../shared/prism.ts'
 
-export interface PositionInput { op?: unknown; secid?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown }
+export interface PositionInput { op?: unknown; secid?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; name?: unknown }
 
 export interface PositionOpResult {
   ok: boolean
@@ -65,7 +65,8 @@ export function applyPositionOp(account: PrismAccount, input: PositionInput, now
     if (idx >= 0) return { ok: false, error: '该标的已在持仓，请用 update' }
     const shares = input.shares as number
     const cost = round2(input.cost as number)
-    positions.push({ secid, name: secid, qty: shares, available: shares, cost, netCost: round2(shares * cost), avgCost: cost } as PrismPosition)
+    const displayName = typeof input.name === 'string' && input.name.trim() !== '' ? input.name.trim() : secid
+    positions.push({ secid, name: displayName, qty: shares, available: shares, cost, netCost: round2(shares * cost), avgCost: cost } as PrismPosition)
     cash = round2(cash - shares * cost)
     note = `新增持仓 ${secid} ${shares} 股 @ ${cost}（现金 −${round2(shares * cost)}）`
   } else if (op === 'update') {

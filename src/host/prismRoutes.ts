@@ -1296,9 +1296,36 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             }
             return
           }
+          if (action === 'repairNames') {
+            const account = deps.trading.account()
+            const missing = account.positions.filter((p) => p.name === p.secid)
+            if (missing.length === 0) { send(res, 200, { ok: true, repaired: 0, positions: account.positions }); return }
+            let quotes: Record<string, { name?: string }> = {}
+            try { quotes = await (deps.quotes ?? fetchQuotes)(missing.map((p) => p.secid)) } catch { /* leave names */ }
+            const repaired = await deps.trading.runExclusive(async () => {
+              await deps.trading.reloadForWrite()
+              const positions = deps.trading.account().positions.map((p) => {
+                const n = quotes[p.secid]?.name
+                return p.name === p.secid && typeof n === 'string' && n.trim() !== '' ? { ...p, name: n.trim() } : p
+              })
+              const next = { ...deps.trading.account(), positions }
+              await deps.trading.saveAll({ account: next, orders: deps.trading.orders(), fills: deps.trading.fills() })
+              return positions
+            })
+            send(res, 200, { ok: true, repaired: missing.length, positions: repaired })
+            return
+          }
           if (action === 'position') {
             const op = typeof body?.op === 'string' ? body.op : ''
-            const input = { op, secid: body?.secid, shares: body?.shares, cost: body?.cost, confirm: body?.confirm }
+            let displayName: string | undefined
+            if (op === 'add' && typeof body?.secid === 'string') {
+              try {
+                const q = await (deps.quotes ?? fetchQuotes)([body.secid])
+                const n = q[body.secid]?.name
+                if (typeof n === 'string' && n.trim() !== '') displayName = n.trim()
+              } catch { /* 名称取不到不阻塞加仓，后续 repairNames 再补 */ }
+            }
+            const input = { op, secid: body?.secid, shares: body?.shares, cost: body?.cost, confirm: body?.confirm, ...(displayName === undefined ? {} : { name: displayName }) }
             const result = await deps.trading.runExclusive(async () => {
               deps.trading.assertWritable('持仓调整')
               await deps.trading.reloadForWrite()

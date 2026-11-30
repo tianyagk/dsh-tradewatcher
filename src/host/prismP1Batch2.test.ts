@@ -10,11 +10,12 @@ const acc = () => ({
 }) as never
 
 test('① 新增持仓按成本扣现金：总资产不变', () => {
-  const r = applyPositionOp(acc(), { op: 'add', secid: '1.600938', shares: 1_000, cost: 30 }, 1)
+  const r = applyPositionOp(acc(), { op: 'add', secid: '1.600938', shares: 1_000, cost: 30, name: '中国海油' }, 1)
   assert.equal(r.ok, true)
   assert.equal(r.account!.cash, 970_000)
   assert.equal(r.account!.positions[0]!.netCost, 30_000)
   assert.equal(r.account!.positions[0]!.avgCost, 30)
+  assert.equal(r.account!.positions[0]!.name, '中国海油')
 })
 
 test('② 调大持仓补扣差额，调小退回差额', () => {

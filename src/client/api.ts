@@ -448,6 +448,12 @@ export const api = {
       method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'position', ...body }),
     }, 20_000)
   },
+  /** 手工加的持仓若 name === secid，用行情名补全（一次性修复） */
+  prismRepairNames(): Promise<{ ok: boolean; repaired?: number; positions?: PrismAccount['positions']; error?: string }> {
+    return requestWithTimeout('/tradewatcher/prism', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ action: 'repairNames' }),
+    }, 20_000)
+  },
   /** 模拟盘六条约束写（null = 保留宿主原值；界面不把设计稿默认值写进存档） */
   prismConstraints(c: { perStockPct: number | null; stopLossPct: number | null; perOrderYuan: number | null; maxPosPct: number | null; maxDDPct: number | null; minCashPct: number | null }): Promise<{ ok: boolean; error?: string }> {
     return requestWithTimeout('/tradewatcher/prism', {

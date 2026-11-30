@@ -649,6 +649,14 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
 
   const acct = state?.state.account ?? null
   const acctPositions = acct?.positions ?? []
+  const repairedNames = React.useRef(false)
+  // 手工加的持仓历史上写入 name=secid；用行情名补全一次（旧数据也修）
+  React.useEffect(() => {
+    if (repairedNames.current) return
+    if (!acctPositions.some((p) => p.name === p.secid)) return
+    repairedNames.current = true
+    api.prismRepairNames().then(() => refresh()).catch(() => undefined)
+  }, [acctPositions, refresh])
   /** 自动做T：回包可选字段；缺失 ⇒ null（入口仍显示，弹窗走空态） */
   const autoT = React.useMemo(() => autoTOf(state), [state])
   const fills = state?.state.fills ?? []
