@@ -101,7 +101,7 @@ test('⑤ 页面：底条渲染 <select>（5 档，标签 600s 形式），默�
   assert.match(PAGE, /const timesForSave = settings\?\.times !== undefined && settings\.times\.length > 0 \? settings\.times\.slice\(\) : \[/)
   assert.match(PAGE, /api\.prismSetInterval\(next, timesForSave\)/)
   assert.match(PAGE, /if \(r\.ok\) \{ load\(\); return \}/, '保存成功后必须重新拉回包')
-  assert.match(CSS, /\.tw-ad-sb-select\{[^}]*height:22px/)
+  assert.match(CSS, /\.tw-ad-sb-select\{[^}]*height:28px/)
 })
 
 test('⑥ interval 请求必须同时带 times（旧宿主只认 times，单独发 intervalSec 会报「times 必须是 HH:MM 数组」）', () => {
@@ -117,7 +117,7 @@ test('⑦ 底条 select 不得被裁切（min-width ≥ 88px 且有右侧留白�
   const m = CSS.match(/\.tw-ad-sb-select\{([^}]*)\}/)
   assert.ok(m, '必须存在 .tw-ad-sb-select 规则')
   assert.match(m[1], /min-width:88px/)
-  assert.match(m[1], /padding:0 22px 0 8px/)
-  assert.match(m[1], /height:24px/)
-  assert.match(m[1], /line-height:22px/)
+  assert.match(m[1], /padding:0 24px 0 8px/)
+  assert.match(m[1], /height:28px/)
+  assert.match(m[1], /line-height:26px/)
 })

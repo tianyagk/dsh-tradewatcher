@@ -273,7 +273,7 @@ test('㉕ 页面：绩效四格 + sparkline；样本不足写「—（样本不�
 test('㉖ 页面：底条由 statusFactsOf 渲染六项，高度 28px', () => {
   assert.match(PAGE, /statusFactsOf\(\{/)
   assert.match(PAGE, /'data-role': 'ad-sbar'/)
-  assert.match(CSS, /\.tw-ad-sbar\{[^}]*height:28px/)
+  assert.match(CSS, /\.tw-ad-sbar\{[^}]*height:34px/)
   // 行情源无源时圆点转灰：绿点不得暗示「有实时源」
   assert.ok(PAGE.includes("f.value === '—' ? ' is-na' : ''"), '底条圆点要按有无源分色')
   assert.match(CSS, /\.tw-ad-sb-dot\.is-na\{background:var\(--tw-muted\)\}/)

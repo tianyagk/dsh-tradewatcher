@@ -667,10 +667,12 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   React.useEffect(() => { setIntervalSec(intervalSaved) }, [intervalSaved])
   // 决策引擎：可选模型来自宿主 llm.listProviders/listModels（与 dsh 服务一致）；保存走 action:'model'
   const modelCatalog = state?.state.modelCatalog ?? null
-  const engineProvider = state?.state.model?.provider ?? settings?.model?.provider ?? null
-  const engineModel = state?.state.model?.model ?? settings?.model?.model ?? null
+  // 已保存的 settings.model 优先；state.model 是宿主默认模型，不是棱镜当前选择
+  const engineProvider = settings?.model?.provider ?? state?.state.model?.provider ?? null
+  const engineModel = settings?.model?.model ?? state?.state.model?.model ?? null
   const [engineSaving, setEngineSaving] = React.useState(false)
   const [engineError, setEngineError] = React.useState<string | null>(null)
+  const [engineSaved, setEngineSaved] = React.useState<string | null>(null)
   const engineOptions = React.useMemo(() => {
     const out: Array<{ provider: string; model: string; label: string }> = []
     for (const p of modelCatalog?.providers ?? []) {
@@ -688,7 +690,10 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     const model = raw.slice(sep + 1)
     if (provider === engineProvider && model === engineModel) return
     setEngineSaving(true); setEngineError(null)
-    api.prismSetModel(provider, model).then(() => refresh()).catch((e: Error) => setEngineError(e.message)).finally(() => setEngineSaving(false))
+    api.prismSetModel(provider, model)
+      .then(() => { setEngineSaved(`已保存 ${provider} / ${model}`); refresh() })
+      .catch((e: Error) => setEngineError(e.message))
+      .finally(() => setEngineSaving(false))
   }
 
   // 额度以宿主 desk.limits 为准（含费用与口径修正）；本地按 qty×cost 只作兜底，二者不可混用
@@ -1403,7 +1408,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
             key: 'engine', className: 'tw-ad-sb-select', 'data-role': 'ad-engine', 'aria-label': '决策引擎模型',
             value: engineProvider === null || engineModel === null ? '' : `${engineProvider}\u0000${engineModel}`,
             disabled: saving || engineSaving,
-            title: engineError ?? (modelCatalog?.error ?? undefined),
+            title: engineError ?? engineSaved ?? (modelCatalog?.error ?? undefined),
             onChange: (e: React.ChangeEvent<HTMLSelectElement>) => submitEngine(e.target.value),
           }, ...engineOptions.map((o) => React.createElement('option', { key: `${o.provider}\u0000${o.model}`, value: `${o.provider}\u0000${o.model}` }, o.label)))
         : f.key === 'cycle'
