@@ -51,6 +51,8 @@ export interface PrismInputs {
   plan?: string
   /** P1-7：【外盘与大宗】只读事实 */
   macro?: string
+  /** 市场风格代理（宽基 vs 自选分组） */
+  style?: string
   /** v0.226.0：【回撤闸门】引擎判定，模型必须看到 */
   drawdown?: string
 }
@@ -102,6 +104,7 @@ const compileInput = (inputs: PrismInputs, withNews = true): string => {
     ...(inputs.round !== undefined && inputs.round.trim() !== '' ? [inputs.round] : []),
     ...(inputs.plan !== undefined && inputs.plan.trim() !== '' ? [inputs.plan] : []),
     ...(inputs.macro !== undefined && inputs.macro.trim() !== '' ? [inputs.macro] : []),
+    ...(inputs.style !== undefined && inputs.style.trim() !== '' ? [inputs.style] : []),
     '【账户快照（模拟盘，唯一账户事实源；可买额度已由引擎扣最低现金留存/费用预留并按整手取整）】',
     inputs.account || '—（未取到账户快照）',
     ...(inputs.tech !== undefined && inputs.tech.trim() !== '' ? [inputs.tech] : []),

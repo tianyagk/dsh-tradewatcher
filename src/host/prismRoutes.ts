@@ -542,6 +542,47 @@ export async function autoTContextOf(deps: PrismRouteDeps, account: PrismAccount
 }
 
 
+
+/** 市场风格代理（R-风格）：用持仓宽基 ETF 与自选分组的中位 5 日动量做比较；不是全市场口径 */
+async function styleContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: string; name: string }>): Promise<string> {
+  const rows: Array<Record<string, unknown>> = await factorRowsOf(deps, watch).catch(() => [])
+  const bySecid = new Map<string, Record<string, unknown>>(rows.map((r) => [String(r['secid']), r]))
+  const retOf = (secid: string): number | null => {
+    const v = bySecid.get(secid)?.['ret5']
+    return typeof v === 'number' && Number.isFinite(v) ? v : null
+  }
+  const median = (xs: number[]): number | null => {
+    if (xs.length === 0) return null
+    const a = [...xs].sort((x, y) => x - y)
+    return a[Math.floor(a.length / 2)] ?? null
+  }
+  const broadRe = /沪深300|中证500|中证1000|上证50|科创50|创业板|A50/
+  const broad = deps.trading.account().positions.filter((p) => broadRe.test(p.name)).map((p) => retOf(p.secid)).filter((v): v is number => v !== null)
+  const broadRet = median(broad)
+  const groups = deps.data.watchData().groups.filter((g) => g.archived !== true)
+  const stats: Array<{ name: string; ret: number; breadth: number; n: number }> = []
+  for (const g of groups) {
+    const vals = deps.data.watchData().items.filter((i) => i.groupId === g.id).map((i) => retOf(i.secid)).filter((v): v is number => v !== null)
+    const ret = median(vals)
+    if (ret === null || vals.length < 3) continue
+    const breadth = broadRet === null ? 0 : vals.filter((v) => v > broadRet).length / vals.length
+    stats.push({ name: g.name, ret, breadth, n: vals.length })
+  }
+  stats.sort((a, b) => b.ret - a.ret)
+  const top = stats.slice(0, 3)
+  const themeAvg = median(stats.map((x) => x.ret))
+  let label = '均衡/不明'
+  if (broadRet !== null && top.length > 0 && top[0]!.ret - broadRet >= 1.5 && top[0]!.breadth >= 0.6) label = '重题材轻指数'
+  else if (broadRet !== null && themeAvg !== null && broadRet - themeAvg >= 1.5) label = '重指数轻题材'
+  const pct = (v: number | null): string => (v === null ? '—' : `${v >= 0 ? '+' : ''}${v.toFixed(2)}%`)
+  return [
+    '【市场风格（引擎代理口径；不是全市场统计）】',
+    `判定：${label}。宽基代理（持仓宽基 ETF）5 日动量中位 ${pct(broadRet)}；自选分组中位 ${pct(themeAvg)}。`,
+    ...top.map((x) => `- ${x.name}：5 日动量中位 ${pct(x.ret)}，强于宽基比例 ${(x.breadth * 100).toFixed(0)}%（n=${x.n}）`),
+    '口径：自选分组代理 + 持仓宽基 ETF，不包含涨跌家数/涨停家数/板块成交额；风格判断只作事实，不单独构成买卖建议。',
+  ].join('\n')
+}
+
 /** 外盘/大宗只读快照（5 分钟缓存；缺数据写 —，不拿 A 股代理） */
 let macroCache: { at: number; text: string } | null = null
 async function macroContextOf(deps: PrismRouteDeps): Promise<string> {
@@ -718,6 +759,7 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
     round: roundText,
     plan: planText,
     macro: await macroContextOf(deps).catch(() => '【外盘与大宗】—（取数失败）'),
+    style: await styleContextOf(deps, watch).catch(() => '【市场风格】—（取数失败）'),
     quotes: `${quoteText}\n【待成交挂单】\n${pendingText}\n【今日已被风控拒绝的委托】\n${rejectedText}`,
     news,
     skeleton: deps.store.skeleton(),
