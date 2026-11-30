@@ -1447,6 +1447,8 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             })
             if (!result.ok) { send(res, 400, { ok: false, error: result.error }); return }
             if (result.entry !== undefined) appendPrismLedger(deps.trading.dirOf(), result.entry)
+            // 手工持仓修正不是市场亏损：重置回撤基线，避免把修正当成回撤锁死新买
+            await store.resetDrawdownBaseline(Date.now())
             send(res, 200, { ok: true, positions: result.account!.positions, note: result.note })
             return
           }
@@ -1801,6 +1803,7 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             })
             if ('error' in next) { send(res, 400, { ok: false, error: next.error }); return }
             const settings = await store.saveCapital(limit)
+            await store.resetDrawdownBaseline(Date.now())
             send(res, 200, { ok: true, account: next.account, settings })
             return
           }

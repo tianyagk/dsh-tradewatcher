@@ -11,6 +11,14 @@
 
 ---
 
+## v0.264.1 — 手工资金/持仓修正不再触发回撤闸门
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `PrismStore.resetDrawdownBaseline(at)`：把 `gateBaseAt` 移到本次手工操作时刻；
+- 手工入金/出金（`action:'capital'`）与持仓新增/修改/删除（`action:'position'`）成功后自动重置回撤基线；
+- 回撤只统计基线之后的市场净值变化，不再把手工调整误判为亏损；硬风控仍保留。
+
 ## v0.264.0 — 收盘复盘结果落盘与抄送
 
 `npm run check` 全量 + build 73 + `tsc` 0。

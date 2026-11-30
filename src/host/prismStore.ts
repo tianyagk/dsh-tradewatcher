@@ -360,6 +360,15 @@ export class PrismStore {
   }
 
   /** 保存资金上限（与账户同值；入金/改上限走这里） */
+  /** 手工入金/出金/持仓修正后重置回撤基线：这些动作不是市场亏损，不应触发回撤闸门 */
+  async resetDrawdownBaseline(at: number = Date.now()): Promise<PrismSettings> {
+    this.settingsValue = { ...this.settingsValue, gateBaseAt: at }
+    await updateJsonLocked(this.pathOf('prism-settings.json'), () => ({ v: 1, ...this.settingsValue })).catch((error) => {
+      this.guard.markUnreadable(this.pathOf('prism-settings.json'), error)
+    })
+    return this.settings()
+  }
+
   async saveCapital(capital: number): Promise<PrismSettings> {
     this.settingsValue = { ...this.settingsValue, capital }
     await updateJsonLocked(this.pathOf('prism-settings.json'), () => ({ v: 1, ...this.settingsValue })).catch((error) => {
