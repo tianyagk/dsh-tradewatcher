@@ -639,7 +639,7 @@ async function factorRowsOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: 
   const account = deps.trading.account()
   const held = account.positions.map((p) => ({ secid: p.secid, name: p.name, held: true }))
   const seen = new Set(held.map((h) => h.secid))
-  const rest = watch.filter((w) => !seen.has(w.secid)).slice(0, 40).map((w) => ({ ...w, held: false }))
+  const rest = watch.filter((w) => !seen.has(w.secid)).slice(0, 120).map((w) => ({ ...w, held: false }))
   const list = [...held, ...rest].filter((x) => isValidSecid(x.secid))
   const key = list.map((x) => `${x.secid}:${x.held ? 1 : 0}`).join(',')
   if (factorRowsCache !== null && factorRowsCache.key === key && Date.now() - factorRowsCache.at < 5 * 60_000) return factorRowsCache.rows

@@ -43,7 +43,7 @@ export function candidateLineOf(row: CandidateRow): string {
  * 不做排序打分——排序本身就会变成隐性选股。
  */
 export async function candidatesTextOf(candidates: readonly CandidateInput[], deps: CandidateDeps): Promise<string> {
-  const list = candidates.slice(0, 80)
+  const list = candidates.slice(0, 160)
   let valuation: Record<string, CandidateValuation> = {}
   try { valuation = await deps.loadValuation(list.map((c) => c.secid)) } catch { valuation = {} }
   const rows: CandidateRow[] = []
