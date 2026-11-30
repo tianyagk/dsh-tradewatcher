@@ -11,6 +11,15 @@
 
 ---
 
+## v0.264.4 — 入金/出金/改持仓不计入盈亏
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `action:'cash'`：现金差额同步 `capital` 与 `dayStartEquity`，外部资金流不再计入收益/当日盈亏；
+- `action:'capital'`：入金/出金同步当日基准；
+- `action:'position'`：按调整前后市值差调整 `capital` 与 `dayStartEquity`，手工改持仓不再制造盈亏；
+- 新增 `action:'reconcileFlows'`：一次性按 ledger 的 CASH 流水校正历史 `capital`/`dayStartEquity`（不改现金、持仓、realized）。
+
 ## v0.264.3 — 现金入金/出金重置回撤基线
 
 `npm run check` 全量 + build 73 + `tsc` 0。

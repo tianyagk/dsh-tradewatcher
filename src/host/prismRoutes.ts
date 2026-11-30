@@ -1439,11 +1439,26 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               deps.trading.assertWritable('持仓调整')
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('持仓调整')
-              const r = applyPositionOp(deps.trading.account(), input, Date.now())
+              const beforeAccount = deps.trading.account()
+              const r = applyPositionOp(beforeAccount, input, Date.now())
               if (!r.ok) return r
+              // 手工持仓调整是账外/成本修正：用当前价计算调整前后权益差，资本与当日基准同步调整 ⇒ 不进盈亏
+              const afterAccount = r.account!
+              const secids = [...new Set([...beforeAccount.positions, ...afterAccount.positions].map((p) => p.secid))]
+              const quotes = await (deps.quotes ?? fetchQuotes)(secids).catch(() => ({} as Record<string, { price?: number | null }>))
+              const valueOf = (a: typeof afterAccount): number => a.cash + a.positions.reduce((sum, p) => {
+                const px = quotes[p.secid]?.price
+                return sum + p.qty * (typeof px === 'number' && px > 0 ? px : p.cost)
+              }, 0)
+              const equityDelta = Math.round((valueOf(afterAccount) - valueOf(beforeAccount)) * 100) / 100
+              const adjusted = {
+                ...afterAccount,
+                capital: Math.round((afterAccount.capital + equityDelta) * 100) / 100,
+                dayStartEquity: afterAccount.dayStartEquity === null ? null : Math.round((afterAccount.dayStartEquity + equityDelta) * 100) / 100,
+              }
               // 持仓调整也必须与 orders/equity 一起走"三账本一次写"，不能只改 account
-              await deps.trading.saveAll({ account: r.account!, orders: deps.trading.orders(), fills: deps.trading.fills() })
-              return r
+              await deps.trading.saveAll({ account: adjusted, orders: deps.trading.orders(), fills: deps.trading.fills() })
+              return { ...r, account: adjusted }
             })
             if (!result.ok) { send(res, 400, { ok: false, error: result.error }); return }
             if (result.entry !== undefined) appendPrismLedger(deps.trading.dirOf(), result.entry)
@@ -1663,6 +1678,33 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             send(res, 200, { ok: true, autoT: autoTPayloadOf(await deps.trading.autoT(), deps.store.settings(), accountNow, dayOf(Date.now()), deps.trading.orders()) })
             return
           }
+          if (action === 'reconcileFlows') {
+            // 一次性校正历史现金入金/出金：只调整资本与当日基准，不改现金/持仓/realized
+            const entries = readPrismLedger(deps.trading.dirOf()) as Array<{ secid?: string; before?: { qty?: number }; after?: { qty?: number }; ts?: number }>
+            let total = 0
+            let today = 0
+            const day = dayOf(Date.now())
+            for (const e of entries) {
+              if (e.secid !== 'CASH' || e.before?.qty === undefined || e.after?.qty === undefined) continue
+              const d = Math.round((e.after.qty - e.before.qty) * 100) / 100
+              total += d
+              if (e.ts !== undefined && dayOf(e.ts) === day) today += d
+            }
+            const next = await deps.trading.runExclusive(async () => {
+              await deps.trading.reloadForWrite()
+              const a = deps.trading.account()
+              const value = {
+                ...a,
+                capital: Math.round((a.capital + total) * 100) / 100,
+                dayStartEquity: a.dayStartEquity === null ? null : Math.round((a.dayStartEquity + today) * 100) / 100,
+              }
+              await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
+              return value
+            })
+            await store.resetDrawdownBaseline(Date.now())
+            send(res, 200, { ok: true, account: next, flowTotal: total, flowToday: today })
+            return
+          }
           if (action === 'cash') {
             // 「现金持仓可编辑」：用户直接设当前现金余额（不动 realized，不补记成交）
             const cash = Number(body?.cash)
@@ -1673,7 +1715,13 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               deps.trading.assertWritable('调整现金')
               const account = deps.trading.account()
               const before = account.cash
-              const value = { ...account, cash: Math.round(cash * 100) / 100 }
+              const delta = Math.round((cash - before) * 100) / 100
+              const value = {
+                ...account, cash: Math.round(cash * 100) / 100,
+                // 入金/出金是外部资金流：同步调整资本与当日基准，盈亏不含它
+                capital: Math.round((account.capital + delta) * 100) / 100,
+                dayStartEquity: account.dayStartEquity === null ? null : Math.round((account.dayStartEquity + delta) * 100) / 100,
+              }
               await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
               // 现金是账外注资/提取：必须留痕（审计 A5），否则净值凭空变化且无记录
               appendPrismLedger(deps.trading.dirOf(), {
@@ -1802,9 +1850,10 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('调整资金上限')
               const account = deps.trading.account()
-              const cash = Math.round((account.cash + (limit - account.capitalLimit)) * 100) / 100
+              const delta = Math.round((limit - account.capitalLimit) * 100) / 100
+              const cash = Math.round((account.cash + delta) * 100) / 100
               if (cash < 0) return { error: '资金上限低于当前持仓成本 + 已用现金，不能把现金改为负数' as const }
-              const value = { ...account, capital: limit, capitalLimit: limit, cash }
+              const value = { ...account, capital: limit, capitalLimit: limit, cash, dayStartEquity: account.dayStartEquity === null ? null : Math.round((account.dayStartEquity + delta) * 100) / 100 }
               await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
               return { account: value }
             })
