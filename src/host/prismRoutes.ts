@@ -1784,6 +1784,11 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             send(res, 200, { ok: true, ...out })
             return
           }
+          if (action === 'resetDrawdown') {
+            const settings = await store.resetDrawdownBaseline(Date.now())
+            send(res, 200, { ok: true, settings })
+            return
+          }
           if (action === 'capital') {
             const limit = Number(body?.capitalLimit)
             if (!Number.isFinite(limit) || limit <= 0) {

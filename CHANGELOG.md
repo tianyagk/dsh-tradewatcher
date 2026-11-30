@@ -11,6 +11,13 @@
 
 ---
 
+## v0.264.2 — 手动重置回撤基线
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `action:'resetDrawdown'`：立即把 `gateBaseAt` 移到当前时刻，清掉历史回撤判定；
+- 用于手工调整后仍需显式清零、或确认此前回撤为误触发的场景。
+
 ## v0.264.1 — 手工资金/持仓修正不再触发回撤闸门
 
 `npm run check` 全量 + build 73 + `tsc` 0。
