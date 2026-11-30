@@ -69,6 +69,16 @@ export interface AutoTRecon { day: string; secid: string; openQty: number; close
 export interface AutoTFile { plans: AutoTPlanRec[]; trades: AutoTTradeRec[]; results: AutoTResultRec[]; recons?: AutoTRecon[] }
 
 /** P1-4/P1-3：每轮决策的持久化计划状态（跨进程/重启可见，供下一轮提示词回灌） */
+export interface PrismReviewRec {
+  day: string
+  at: number
+  summary: string | null
+  error: string | null
+  skeletonBefore: string
+  skeletonAfter: string | null
+  model: { provider: string; model: string } | null
+}
+
 export interface PrismPlanState {
   day: string
   updatedAt: number
@@ -88,6 +98,7 @@ export class PrismStore {
   private runsValue: PrismRun[] = []
   private autoTValue: AutoTFile = { plans: [], trades: [], results: [] }
   private planStateValue: PrismPlanState | null = null
+  private reviewsValue: PrismReviewRec[] = []
   private initialized = false
 
   constructor(dir = dataHome()) {
@@ -229,6 +240,15 @@ export class PrismStore {
   }
 
   private async loadAutoT(): Promise<void> {
+    const reviewDisk = await this.loadJson<{ reviews?: unknown }>('prism-reviews.json')
+    if (reviewDisk !== null && Array.isArray(reviewDisk.reviews)) {
+      const cutoff = dayOf(Date.now() - 60 * 86_400_000)
+      this.reviewsValue = reviewDisk.reviews.filter((x): x is PrismReviewRec => {
+        if (x === null || typeof x !== 'object') return false
+        const r = x as Record<string, unknown>
+        return typeof r['day'] === 'string' && r['day'] >= cutoff && typeof r['at'] === 'number'
+      }).map((r) => r as PrismReviewRec)
+    }
     const planDisk = await this.loadJson<{ plan?: unknown }>('prism-plan.json')
     if (planDisk !== null && typeof planDisk.plan === 'object' && planDisk.plan !== null) {
       const p = planDisk.plan as Record<string, unknown>
@@ -258,6 +278,13 @@ export class PrismStore {
 
   planState(): PrismPlanState | null {
     return this.planStateValue === null ? null : JSON.parse(JSON.stringify(this.planStateValue)) as PrismPlanState
+  }
+
+  reviews(): PrismReviewRec[] { return this.reviewsValue.slice() }
+
+  async saveReview(next: PrismReviewRec): Promise<void> {
+    this.reviewsValue = [...this.reviewsValue.filter((r) => r.day !== next.day), next].slice(-60)
+    await updateJsonLocked(this.pathOf('prism-reviews.json'), () => ({ v: 1, reviews: this.reviewsValue })).catch(() => undefined)
   }
 
   async savePlanState(next: PrismPlanState): Promise<void> {

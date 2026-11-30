@@ -11,6 +11,14 @@
 
 ---
 
+## v0.264.0 — 收盘复盘结果落盘与抄送
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `prism-reviews.json`（最近 60 天）：`{day, at, summary, error, skeletonBefore, skeletonAfter, model}`；
+- 16:00 复盘成功后写结果；失败也写 error，用户能区分“没跑”与“跑了失败”；
+- 已创建 16:05 抄送提醒（本会话）。
+
 ## v0.263.9 — 完整决策归档，实时只留 20 条
 
 `npm run check` 全量 + build 73 + `tsc` 0。

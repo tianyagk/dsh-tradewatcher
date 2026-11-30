@@ -1170,6 +1170,7 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
   const macro = await macroContextOf(deps).catch(() => '【外盘与大宗】—（取数失败）')
   const tech = await indexTechCachedOf().catch(() => '【指数技术面】—（取数失败）')
   const current = deps.store.skeleton()
+  const reviewDay = dayOf(Date.now())
   const prompt = [
     '【收盘复盘任务】',
     '复盘最近 ' + days.length + ' 个交易日（' + days.join(' / ') + '）的决策与结果，结合宏观/外盘/大宗和大盘技术面，优化棱镜的决策流骨架。',
@@ -1197,9 +1198,12 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
     const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : null
     if (skeleton === '' || skeleton.length > PRISM_SKELETON_MAX) return { ok: false, changed: false, summary, error: '复盘输出骨架为空或超长，未写入' }
     await deps.store.saveSkeleton(skeleton)
+    await deps.store.saveReview({ day: reviewDay, at: Date.now(), summary, error: null, skeletonBefore: current, skeletonAfter: skeleton, model: { provider: resolved.info.provider, model: resolved.info.model } })
     return { ok: true, changed: true, summary, error: null }
   } catch (error) {
-    return { ok: false, changed: false, summary: null, error: String((error as Error)?.message ?? error).slice(0, 160) }
+    const message = String((error as Error)?.message ?? error).slice(0, 160)
+    await deps.store.saveReview({ day: reviewDay, at: Date.now(), summary: null, error: message, skeletonBefore: current, skeletonAfter: null, model: null })
+    return { ok: false, changed: false, summary: null, error: message }
   }
 }
 
