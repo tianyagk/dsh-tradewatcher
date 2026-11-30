@@ -1684,6 +1684,8 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               })
               return value
             })
+            // 现金直接编辑是账外注资/提取；不是市场亏损，重置回撤基线
+            await store.resetDrawdownBaseline(Date.now())
             send(res, 200, { ok: true, account: next })
             return
           }

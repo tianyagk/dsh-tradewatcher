@@ -11,6 +11,13 @@
 
 ---
 
+## v0.264.3 — 现金入金/出金重置回撤基线
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 补上 `action:'cash'` 的 `resetDrawdownBaseline`：现金直接编辑是账外注资/提取，不是市场亏损；
+- 手工持仓/资金/现金三条入口现在都会重置 `gateBaseAt`。
+
 ## v0.264.2 — 手动重置回撤基线
 
 `npm run check` 全量 + build 73 + `tsc` 0。
