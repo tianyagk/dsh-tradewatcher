@@ -11,6 +11,8 @@
  * 五类操作复用同一条路径 ⇒ 路由账只 +1（用户裁决：30 → 31）。
  */
 import type { IncomingMessage, ServerResponse } from 'node:http'
+import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { PluginWebRoute } from './context.ts'
 import type { AutoTFile, AutoTPlanRec, AutoTResultRec, PrismStore } from './prismStore.ts'
 import { COMMISSION_MIN, COMMISSION_RATE, DEFAULT_MAX_POS_PCT, TRANSFER_RATE, LedgerUnreadableError, PrismTradingStore, applyFeeCorrection, avgCostFromHistory, feesOf, clampDecision, copyAtCost, dayStartMismatchOf, equityPointOf, isEtfName, matchTick, placeDecision, productKeyOf, realizedFromIdentity, rebuildFromOrders, upsertEquity, type QuoteLite } from './prismAccount.ts'
@@ -1153,33 +1155,60 @@ export function applyRoundBudget(dec: PrismDecision, budget: { maxBuyOrders: num
 }
 
 
-/**
- * 每日 16:00 收盘复盘：近 3 个交易日决策 + 宏观/大盘技术面，产出新的决策流骨架。
- * 只更新骨架，不产生委托；无模型/无近 3 日决策 ⇒ 不写骨架。
- */
+/** 收盘复盘用决策流水（精简，保留 7 天；runs 只留最近 20 条，不能靠它覆盖 3 天） */
+function appendReviewLog(run: PrismRun): void {
+  try {
+    const dir = dataHome()
+    mkdirSync(dir, { recursive: true })
+    const d = run.decision
+    const entry = {
+      day: run.day, slot: run.slot, at: run.startedAt,
+      note: d?.note ?? null,
+      orders: (d?.orders ?? []).map((o) => ({ secid: o.secid, side: o.side, price: o.price, shares: o.shares, reason: o.reason })),
+      rejects: (d?.rejects ?? []).map((o) => ({ secid: o.secid, side: o.side, price: o.price, shares: o.shares, reason: o.reason })),
+      tPlans: (d?.tPlans ?? []).map((t) => ({ secid: t.secid, direction: t.direction, buyPrice: t.buyPrice, sellPrice: t.sellPrice, shares: t.shares })),
+      placement: run.placement ?? null,
+    }
+    appendFileSync(join(dir, 'prism-review-decisions.jsonl'), `${JSON.stringify(entry)}\n`)
+  } catch { /* 复流水落盘失败不影响决策 */ }
+}
+function readReviewLog(): Array<{ day: string; slot: string; note?: string | null; orders?: unknown[]; rejects?: unknown[]; tPlans?: unknown[]; placement?: { placed?: number; rejects?: unknown[] } | null }> {
+  try {
+    const file = join(dataHome(), 'prism-review-decisions.jsonl')
+    if (!existsSync(file)) return []
+    const cutoff = dayOf(Date.now() - 7 * 86_400_000)
+    const out: Array<{ day: string; slot: string; note?: string | null; orders?: unknown[]; rejects?: unknown[]; tPlans?: unknown[]; placement?: { placed?: number; rejects?: unknown[] } | null }> = []
+    for (const line of readFileSync(file, 'utf8').split('\n')) {
+      if (line.trim() === '') continue
+      try {
+        const x = JSON.parse(line) as { day?: unknown; slot?: unknown }
+        if (typeof x.day === 'string' && x.day >= cutoff) out.push(x as never)
+      } catch { /* skip bad line */ }
+    }
+    return out
+  } catch { return [] }
+}
+
+/** 每日 16:00 收盘复盘：近 3 个交易日决策 + 宏观/大盘技术面，产出新的决策流骨架。只更新骨架，不产生委托。 */
 export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolean; changed: boolean; summary: string | null; error: string | null }> {
-  const runs = deps.store.runs()
-  const days = [...new Set(runs.map((r) => r.day))].filter((d) => d !== '').sort().slice(-3)
+  const fallback = deps.store.runs().map((r) => ({
+    day: r.day, slot: r.slot,
+    note: r.decision?.note ?? null,
+    orders: r.decision?.orders ?? [], rejects: r.decision?.rejects ?? [], tPlans: r.decision?.tPlans ?? [],
+    placement: r.placement ?? null,
+  }))
+  const log = readReviewLog()
+  const source = log.length > 0 ? log : fallback
+  const days = [...new Set(source.map((r) => r.day))].filter((d) => d !== '').sort().slice(-3)
   if (days.length === 0) return { ok: false, changed: false, summary: null, error: '近 3 个交易日没有决策记录' }
-  const picked = runs.filter((r) => days.includes(r.day))
-  const fmtOrders = (r: PrismRun): string => {
-    const d = r.decision
-    if (d === null || d === undefined) return '决策：—（解析失败/无决策）'
-    return [
-      `note：${d.note ?? '—'}`,
-      `orders：${(d.orders ?? []).map((o) => `${o.side} ${o.secid} ${o.shares}@${o.price}`).join('；') || '—'}`,
-      `rejects：${(d.rejects ?? []).map((o) => `${o.secid} ${o.reason}`).join('；') || '—'}`,
-      `tPlans：${(d.tPlans ?? []).map((t) => `${t.secid} ${t.direction} ${t.buyPrice}/${t.sellPrice}`).join('；') || '—'}`,
-      `placement：${r.placement === undefined ? '—' : `placed ${r.placement.placed} / rejected ${r.placement.rejects.length}`}`,
-    ].join('\n')
-  }
-  const decisionText = picked.map((r) => `【${r.day} ${r.slot}】\n${fmtOrders(r)}`).join('\n\n')
+  const picked = source.filter((r) => days.includes(r.day))
+  const decisionText = JSON.stringify(picked, null, 2)
   const macro = await macroContextOf(deps).catch(() => '【外盘与大宗】—（取数失败）')
   const tech = await indexTechCachedOf().catch(() => '【指数技术面】—（取数失败）')
   const current = deps.store.skeleton()
   const prompt = [
     '【收盘复盘任务】',
-    `复盘最近 ${days.length} 个交易日（${days.join(' / ')}）的决策与结果，结合宏观/外盘/大宗和大盘技术面，优化棱镜的决策流骨架。`,
+    '复盘最近 ' + days.length + ' 个交易日（' + days.join(' / ') + '）的决策与结果，结合宏观/外盘/大宗和大盘技术面，优化棱镜的决策流骨架。',
     '只输出骨架改进，不得生成买卖指令；不要删除用户骨架里的硬约束，不要把单日噪声写成长期规则。',
     '要求：新骨架 ≤ 20000 字，优先改「观察顺序、风险优先级、候选池扫描、风格切换确认、失败模式」，保留可执行性。',
     '输出 JSON（不要别的文字）：{"summary":"不超过120字的复盘结论","skeleton":"新的完整骨架"}',
@@ -1195,8 +1224,10 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
     }
     const res = await llmMod.streamText(resolved.llm, { provider: resolved.info.provider, model: resolved.info.model }, [{ role: 'user', content: prompt }], '你是严谨的投研复盘助手。只依据给定材料，缺失写 —，不写免责声明。')
     if (res.text === null) return { ok: false, changed: false, summary: null, error: res.error ?? '复盘模型无输出' }
-    const m = /```json\s*([\s\S]*?)```/.exec(res.text)
-    const raw = m?.[1] ?? res.text
+    let raw = res.text.trim()
+    const fence = String.fromCharCode(96, 96, 96)
+    if (raw.startsWith(fence)) raw = raw.slice(fence.length).trim()
+    if (raw.endsWith(fence)) raw = raw.slice(0, -fence.length).trim()
     const parsed = JSON.parse(raw) as { summary?: unknown; skeleton?: unknown }
     const skeleton = typeof parsed.skeleton === 'string' ? parsed.skeleton.trim() : ''
     const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : null
@@ -1217,6 +1248,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   if (run.decision === null) {
     run.placement = { placed: 0, skipped: 0, rejects: [] }
     await deps.store.replaceRun(run)
+    appendReviewLog(run)
     return run
   }
   const account = deps.trading.account()
@@ -1306,6 +1338,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   }
   run.placement = result.placement
   await deps.store.replaceRun(run)
+  appendReviewLog(run)
   return run
 }
 

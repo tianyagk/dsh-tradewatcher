@@ -371,3 +371,23 @@ test('⑭ 顺带动作同步抛错不得打断本拍（match/news 熔断时仍�
     await rm(dir, { recursive: true, force: true })
   }
 })
+
+test('⑯ 收盘 16:00 复盘：交易日只触发一次（lastReviewDay 持久化）', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'prism-review-sched-'))
+  try {
+    const store = new PrismStore(dir)
+    await store.init()
+    let reviews = 0
+    const scheduler = new PrismScheduler(store, {
+      now: () => at('2026-10-22 16:00:00'),
+      run: async () => undefined,
+      review: async () => { reviews += 1 },
+    })
+    await scheduler.tick()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(reviews, 1, '16:00 必须触发一次复盘')
+    await scheduler.tick()
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.equal(reviews, 1, '同日第二次 tick 不得重复复盘')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
