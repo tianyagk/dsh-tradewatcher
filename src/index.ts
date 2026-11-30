@@ -20,7 +20,7 @@ import { AuctionSampler } from './host/auctionSeries.ts'
 import { PrismStore } from './host/prismStore.ts'
 import { PrismTradingStore, fetchOneMinuteBars, matchTick } from './host/prismAccount.ts'
 import { PrismScheduler } from './host/prismScheduler.ts'
-import { runPrismForSlot } from './host/prismRoutes.ts'
+import { runPrismForSlot, runPrismReview } from './host/prismRoutes.ts'
 import { incrementalNews } from './host/prismNews.ts'
 import { inTradingWindow } from './host/rescue.ts'
 import { setQuoteFreshnessMs } from './host/em.ts'
@@ -185,6 +185,7 @@ export function setKernel(value: CoreKernel | null): void {
  * 无论 `apply` 被调用几次，`store.init()` 与 `rescue.start()` 都只跑一次。
  */
 let prismRunRef: { fn: (slot: string) => Promise<unknown> } = { fn: async () => undefined }
+let prismReviewRef: { fn: () => Promise<unknown> } = { fn: async () => undefined }
 
 function applyCore(ctx: PluginContext, full = false): void {
   const first = kernel === null
@@ -195,6 +196,7 @@ function applyCore(ctx: PluginContext, full = false): void {
     prismRunRef = { fn: async () => undefined }
     const prismScheduler = new PrismScheduler(prism, {
       run: (slot) => prismRunRef.fn(slot),
+      review: () => prismReviewRef.fn(),
       news: () => incrementalNews(prism),
       match: () => (inTradingWindow(Date.now()) ? matchTick(prismTrading, {
         quotes: async (secids) => {
@@ -255,6 +257,7 @@ function applyCore(ctx: PluginContext, full = false): void {
       log('rescue monitor started', `interval ${k.store.getPrefs().rescue.intervalSec}s / tail ${k.store.getPrefs().rescue.tailIntervalSec}s`)
       log('auction sampler started', 'window 09:15:00–09:25:30 / interval 10s')
       prismRunRef.fn = (slot) => runPrismForSlot({ store: k.prism, trading: k.prismTrading, data: k.store, get: (name) => { try { return ctx.get(name) } catch { return undefined } } }, slot)
+      prismReviewRef.fn = () => runPrismReview({ store: k.prism, trading: k.prismTrading, data: k.store, get: (name) => { try { return ctx.get(name) } catch { return undefined } } })
       k.prismScheduler.start()
       log('prism scheduler started', `interval ${k.prism.settings().intervalSec ?? 600}s / window 09:30–11:30, 13:00–15:00 / times 仅手动重放`)
     }).catch((error) => {

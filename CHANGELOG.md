@@ -11,6 +11,16 @@
 
 ---
 
+## v0.263.7 — 每交易日 16:00 收盘复盘并优化骨架
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `PrismScheduler` 新增 `review` 回调：交易日 16:00 后触发一次，`lastReviewDay` 持久化，重启不重复；
+- 新增 `runPrismReview`：取最近 3 个交易日 runs（note/orders/rejects/tPlans/placement）+ 外盘/大宗 + 指数技术面，调用当前决策模型；
+- 复盘输出 JSON `{summary, skeleton}`，只更新 `prism-skeleton.md`，不产生委托；空/超长骨架不写；
+- 新增手动 `action:'review'` 便于立即验证；
+- 核心行已接线 `prismReviewRef`。
+
 ## v0.263.6 — 棱镜组合目标（超沪深300 / 月+1.5% / 年+18%）
 
 `npm run check` 全量 + build 73 + `tsc` 0。

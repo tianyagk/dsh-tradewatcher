@@ -136,7 +136,7 @@ export class PrismStore {
   }
 
   private async loadSettings(): Promise<void> {
-    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown }>('prism-settings.json')
+    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; lastReviewDay?: unknown }>('prism-settings.json')
     if (disk === null) return
     // 严格 HH:MM（旧正则 ^\d{2}:\d{2}$ 会放过 99:99）
     const times = Array.isArray(disk.times) ? disk.times.filter((t): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) : []
@@ -201,6 +201,7 @@ export class PrismStore {
       maxBuyOrdersPerRound: typeof disk.maxBuyOrdersPerRound === 'number' && disk.maxBuyOrdersPerRound >= 1 && disk.maxBuyOrdersPerRound <= 20 ? Math.floor(disk.maxBuyOrdersPerRound) : 4,
       maxTPlansPerRound: typeof disk.maxTPlansPerRound === 'number' && disk.maxTPlansPerRound >= 1 && disk.maxTPlansPerRound <= 10 ? Math.floor(disk.maxTPlansPerRound) : 2,
       ...(autoT === undefined ? {} : { autoT }),
+      ...(typeof disk.lastReviewDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(disk.lastReviewDay) ? { lastReviewDay: disk.lastReviewDay } : {}),
     }
   }
 
@@ -272,6 +273,14 @@ export class PrismStore {
       this.guard.markUnreadable(this.pathOf('prism-settings.json'), error)
     })
     return this.settings()
+  }
+
+  /** 记录 16:00 复盘已跑（按北京日期） */
+  async markReview(day: string): Promise<void> {
+    this.settingsValue = { ...this.settingsValue, lastReviewDay: day }
+    await updateJsonLocked(this.pathOf('prism-settings.json'), () => ({ v: 1, ...this.settingsValue })).catch((error) => {
+      this.guard.markUnreadable(this.pathOf('prism-settings.json'), error)
+    })
   }
 
   async saveAutoT(next: AutoTFile): Promise<void> {

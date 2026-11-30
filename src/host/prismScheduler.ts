@@ -179,6 +179,8 @@ export interface PrismSchedulerOptions {
   newsEveryMs?: number
   /** 30 秒撮合（可选；测试不传 ⇒ 不联网不跑引擎） */
   match?: () => Promise<unknown>
+  /** 每日 16:00 收盘复盘（可选；交易日只跑一次） */
+  review?: () => Promise<unknown>
 }
 
 export class PrismScheduler {
@@ -251,6 +253,11 @@ export class PrismScheduler {
     }
     if (this.opts.match !== undefined) {
       try { void Promise.resolve(this.opts.match()).catch(() => undefined) } catch { /* 同上 */ }
+    }
+    // 16:00 收盘复盘：交易日只触发一次（lastReviewDay 持久化，重启不重复）
+    if (this.opts.review !== undefined && hhmmOf(now) >= '16:00' && settings.lastReviewDay !== dayOf(now)) {
+      void this.store.markReview(dayOf(now)).catch(() => undefined)
+      try { void Promise.resolve(this.opts.review()).catch(() => undefined) } catch { /* 复盘失败不影响调度 */ }
     }
     if (!plan.due) return out
     if (this.autoInFlight) {

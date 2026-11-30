@@ -1152,6 +1152,62 @@ export function applyRoundBudget(dec: PrismDecision, budget: { maxBuyOrders: num
   return { ...dec, orders, rejects, ...(dec.tPlans === undefined ? {} : { tPlans }) }
 }
 
+
+/**
+ * 每日 16:00 收盘复盘：近 3 个交易日决策 + 宏观/大盘技术面，产出新的决策流骨架。
+ * 只更新骨架，不产生委托；无模型/无近 3 日决策 ⇒ 不写骨架。
+ */
+export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolean; changed: boolean; summary: string | null; error: string | null }> {
+  const runs = deps.store.runs()
+  const days = [...new Set(runs.map((r) => r.day))].filter((d) => d !== '').sort().slice(-3)
+  if (days.length === 0) return { ok: false, changed: false, summary: null, error: '近 3 个交易日没有决策记录' }
+  const picked = runs.filter((r) => days.includes(r.day))
+  const fmtOrders = (r: PrismRun): string => {
+    const d = r.decision
+    if (d === null || d === undefined) return '决策：—（解析失败/无决策）'
+    return [
+      `note：${d.note ?? '—'}`,
+      `orders：${(d.orders ?? []).map((o) => `${o.side} ${o.secid} ${o.shares}@${o.price}`).join('；') || '—'}`,
+      `rejects：${(d.rejects ?? []).map((o) => `${o.secid} ${o.reason}`).join('；') || '—'}`,
+      `tPlans：${(d.tPlans ?? []).map((t) => `${t.secid} ${t.direction} ${t.buyPrice}/${t.sellPrice}`).join('；') || '—'}`,
+      `placement：${r.placement === undefined ? '—' : `placed ${r.placement.placed} / rejected ${r.placement.rejects.length}`}`,
+    ].join('\n')
+  }
+  const decisionText = picked.map((r) => `【${r.day} ${r.slot}】\n${fmtOrders(r)}`).join('\n\n')
+  const macro = await macroContextOf(deps).catch(() => '【外盘与大宗】—（取数失败）')
+  const tech = await indexTechCachedOf().catch(() => '【指数技术面】—（取数失败）')
+  const current = deps.store.skeleton()
+  const prompt = [
+    '【收盘复盘任务】',
+    `复盘最近 ${days.length} 个交易日（${days.join(' / ')}）的决策与结果，结合宏观/外盘/大宗和大盘技术面，优化棱镜的决策流骨架。`,
+    '只输出骨架改进，不得生成买卖指令；不要删除用户骨架里的硬约束，不要把单日噪声写成长期规则。',
+    '要求：新骨架 ≤ 20000 字，优先改「观察顺序、风险优先级、候选池扫描、风格切换确认、失败模式」，保留可执行性。',
+    '输出 JSON（不要别的文字）：{"summary":"不超过120字的复盘结论","skeleton":"新的完整骨架"}',
+    '【当前骨架】', current,
+    '【近三日决策】', decisionText,
+    macro, tech,
+  ].join('\n')
+  try {
+    const llmMod = await import('./prismLlm.ts')
+    const resolved = llmMod.resolvePrismModel(deps.get, deps.store.settings().model ?? null)
+    if (resolved.llm === null || resolved.info.provider === null || resolved.info.model === null) {
+      return { ok: false, changed: false, summary: null, error: resolved.info.error ?? '模型不可用' }
+    }
+    const res = await llmMod.streamText(resolved.llm, { provider: resolved.info.provider, model: resolved.info.model }, [{ role: 'user', content: prompt }], '你是严谨的投研复盘助手。只依据给定材料，缺失写 —，不写免责声明。')
+    if (res.text === null) return { ok: false, changed: false, summary: null, error: res.error ?? '复盘模型无输出' }
+    const m = /```json\s*([\s\S]*?)```/.exec(res.text)
+    const raw = m?.[1] ?? res.text
+    const parsed = JSON.parse(raw) as { summary?: unknown; skeleton?: unknown }
+    const skeleton = typeof parsed.skeleton === 'string' ? parsed.skeleton.trim() : ''
+    const summary = typeof parsed.summary === 'string' ? parsed.summary.trim() : null
+    if (skeleton === '' || skeleton.length > PRISM_SKELETON_MAX) return { ok: false, changed: false, summary, error: '复盘输出骨架为空或超长，未写入' }
+    await deps.store.saveSkeleton(skeleton)
+    return { ok: true, changed: true, summary, error: null }
+  } catch (error) {
+    return { ok: false, changed: false, summary: null, error: String((error as Error)?.message ?? error).slice(0, 160) }
+  }
+}
+
 export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promise<Awaited<ReturnType<typeof runPrismAnalysis>>> {
   // P0-2：账本读不到时，连研判落单都不许开始（先给明确的 400，而不是跑完 LLM 再报错）
   deps.trading.assertWritable('棱镜研判落单')
@@ -1561,6 +1617,11 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             await recordEquity(deps)
             if (slot !== 'manual') await store.markFired(dayOf(Date.now()), slot)
             send(res, 200, { ok: true, asOf: Date.now(), run, orders: deps.trading.orders() })
+            return
+          }
+          if (action === 'review') {
+            const result = await runPrismReview(deps)
+            send(res, result.ok ? 200 : 400, { ok: result.ok, result })
             return
           }
           if (action === 'factors') {
