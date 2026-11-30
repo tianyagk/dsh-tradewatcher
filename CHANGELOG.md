@@ -11,6 +11,15 @@
 
 ---
 
+## v0.263.9 — 完整决策归档，实时只留 20 条
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `prism-runs.json` 继续只保留最近 20 条用于实时回包；
+- 被挤出窗口的完整 run 追加到 `prism-runs-archive.jsonl`（JSONL，含 reports/decision/placement）；
+- 16:00 复盘改为从完整归档 + 当前 20 条合并读取近 3 个交易日，不再使用精简流水；
+- 新增 `PrismStore.archivedRuns(sinceDay?)`（坏行跳过）。
+
 ## v0.263.8 — 收盘复盘补决策流水覆盖 3 天
 
 `npm run check` 全量 + build 73 + `tsc` 0。

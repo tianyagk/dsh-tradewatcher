@@ -389,5 +389,5 @@ test('⑯ 收盘 16:00 复盘：交易日只触发一次（lastReviewDay 持久�
     await scheduler.tick()
     await new Promise((resolve) => setImmediate(resolve))
     assert.equal(reviews, 1, '同日第二次 tick 不得重复复盘')
-  } finally { await rm(dir, { recursive: true, force: true }) }
+  } finally { await new Promise((resolve) => setTimeout(resolve, 20)); await rm(dir, { recursive: true, force: true }).catch(() => undefined) }
 })

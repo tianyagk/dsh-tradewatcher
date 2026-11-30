@@ -212,7 +212,7 @@ bash scripts/install.sh
 | `~/.dsh/dsh-tradewatcher/prism-orders.json` | 棱镜挂单/成交：`{orders, fills}`；挂单**当日有效**，跨日失效；撤销/不可成交（T+1/涨跌停/停牌/整手）都留原因 |
 | `~/.dsh/dsh-tradewatcher/prism-autot.json` | 自动做T 账本：`{plans, trades, results}`；只存计划/成交腿/结算（成交金额仍以 `prism-orders.json` 的 fills 为准），与主三账本分开，失败不影响主账 |
 | `~/.dsh/dsh-tradewatcher/prism-plan.json` | 棱镜上一轮 PlanState：`{day, updatedAt, roundType, note, mainOrderIds, tPlanPairIds}`；供下一轮提示词回灌，跨重启保留；只做事实记录，不参与撮合 |
-| `~/.dsh/dsh-tradewatcher/prism-review-decisions.jsonl` | 每日 16:00 复盘用的精简决策流水（每轮一行：day/slot/note/orders/rejects/tPlans/placement），保留 7 天；`runs` 只留最近 20 条，不能覆盖 3 天 |
+| `~/.dsh/dsh-tradewatcher/prism-runs-archive.jsonl` | 棱镜完整决策归档（每轮一行完整 run，含 reports/decision/placement）；`prism-runs.json` 只留最近 20 条用于实时展示，超出部分进本文件；16:00 复盘从这里读近 3 个交易日 |
 | `~/.dsh/dsh-tradewatcher/prism-equity.json` | 棱镜每日净值曲线（一天一点）：`{points:[{day,equity,cash,positionsValue,realized,unrealized,at}]}` |
 | `~/.dsh/dsh-tradewatcher/global-flow.json` | 工具箱「全球资金流蛋糕模型」的每日份额快照：一天一条、保留 90 天（一天 ≈ 0.9KB）；**成分一变，旧快照整份作废并留痕**，不与新成分混用 |
 | `~/.dsh/dsh-tradewatcher/macro-log.json` | 工具箱「全球资金流蛋糕模型」的宏观两档**自采样**：每个交易日一条（广义美元指数 / 美国 10Y 收益率）+ **每源诊断留痕**（`diag`：本次各源是否可用、值、原因 —— 真机排障的现场证据），保留 120 天。用途：两个源都没有可无歧义解读的"昨收"字段 ⇒ 「较上日」与「5 日变化」只由本插件自采样算，绝不用来源不明的字段充当变化量；不足 ⇒ 界面显示「未取到」+ 原因，不写 0 |

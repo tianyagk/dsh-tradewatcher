@@ -9,7 +9,7 @@
  *
  * 坏文件先隔离（`.corrupt-*`）再重建；单进程只允许一个实例（由 core 内核持有）。
  */
-import { mkdir, readFile } from 'node:fs/promises'
+import { appendFile, mkdir, readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import {
   PRISM_DEFAULT_CAPITAL,
@@ -424,17 +424,55 @@ export class PrismStore {
     return this.runsValue.slice()
   }
 
+  private archivePath(): string { return this.pathOf('prism-runs-archive.jsonl') }
+
+  /** 把被 20 条窗口挤出的完整 run 追加到归档（JSONL；不参与实时回包） */
+  private async archiveRuns(evicted: PrismRun[]): Promise<void> {
+    if (evicted.length === 0) return
+    await mkdir(this.dir, { recursive: true }).catch(() => undefined)
+    const lines = evicted.map((r) => `${JSON.stringify(r)}\n`).join('')
+    await appendFile(this.archivePath(), lines, 'utf8').catch(() => undefined)
+  }
+
+  /** 盘后回看：完整归档（可按 day >= since 过滤）；坏行跳过 */
+  async archivedRuns(sinceDay?: string): Promise<PrismRun[]> {
+    try {
+      const raw = await readFile(this.archivePath(), 'utf8')
+      const out: PrismRun[] = []
+      for (const line of raw.split('\n')) {
+        if (line.trim() === '') continue
+        try {
+          const r = JSON.parse(line) as unknown
+          if (isRun(r) && (sinceDay === undefined || String((r as { day?: unknown }).day) >= sinceDay)) out.push(normalizeRunOf(r))
+        } catch { /* skip bad line */ }
+      }
+      return out
+    } catch { return [] }
+  }
+
   /** 同一轮（startedAt 相同）替换：盘后 rejects 等后置信息要能落盘 */
   async replaceRun(run: PrismRun): Promise<void> {
     run = normalizeRunOf(run)
     const i = this.runsValue.findIndex((r) => r.startedAt === run.startedAt)
     if (i >= 0) this.runsValue[i] = run
-    else this.runsValue = [...this.runsValue, run].slice(-PRISM_RUNS_KEEP)
+    else {
+      const before = this.runsValue
+      this.runsValue = [...before, run].slice(-PRISM_RUNS_KEEP)
+      await this.archiveRuns(before.slice(0, Math.max(0, before.length + 1 - PRISM_RUNS_KEEP)))
+    }
     await updateJsonLocked(this.pathOf('prism-runs.json'), () => ({ v: 1, runs: this.runsValue })).catch(() => undefined)
   }
 
   async saveRun(run: PrismRun): Promise<void> {
-    this.runsValue = [...this.runsValue, normalizeRunOf(run)].slice(-PRISM_RUNS_KEEP)
+    const normalized = normalizeRunOf(run)
+    const i = this.runsValue.findIndex((r) => r.startedAt === normalized.startedAt)
+    if (i >= 0) {
+      this.runsValue[i] = normalized
+    } else {
+      const before = this.runsValue
+      this.runsValue = [...before, normalized].slice(-PRISM_RUNS_KEEP)
+      await this.archiveRuns(before.slice(0, Math.max(0, before.length + 1 - PRISM_RUNS_KEEP)))
+    }
     await updateJsonLocked(this.pathOf('prism-runs.json'), () => ({ v: 1, runs: this.runsValue })).catch(() => undefined)
   }
 
