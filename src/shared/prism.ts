@@ -153,6 +153,15 @@ export interface PrismState {
   modelCatalog?: { providers: Array<{ id: string; name: string }>; models: Record<string, string[]>; error: string | null }
 }
 
+/** 棱镜模拟盘目标（用户设定；不是收益保证） */
+export const PRISM_TARGETS = {
+  benchmark: '沪深300',
+  /** 月度最低目标（%） */
+  monthPct: 1.5,
+  /** 年度最低目标（%） */
+  yearPct: 18,
+} as const
+
 export const PRISM_DEFAULT_CAPITAL = 1_500_000
 export const PRISM_DEFAULT_TIMES = ['09:35', '11:20', '13:10', '14:40'] as const
 /** 决策周期可选值（秒）；与 `PrismSettings.intervalSec` 同一口径（v0.209.0 起改为 5 档） */

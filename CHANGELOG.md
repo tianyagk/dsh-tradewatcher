@@ -11,6 +11,15 @@
 
 ---
 
+## v0.263.6 — 棱镜组合目标（超沪深300 / 月+1.5% / 年+18%）
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `PRISM_TARGETS`（基准沪深300、月度1.5%、年度18%）；
+- 提示词新增【组合目标】段：底线超沪深300，月度/年度目标，目标低于硬风控；
+- 绩效新增 `monthPct/yearPct/excessMonthPct/targetMonthPct/targetYearPct/monthTargetMet/yearTargetMet`，按同月/同年首个净值点计算；
+- Agent 绩效卡显示目标与本月/本年进度。
+
 ## v0.263.5 — 手工加仓支持 6 位代码
 
 `npm run check` 全量 + build 73 + `tsc` 0。

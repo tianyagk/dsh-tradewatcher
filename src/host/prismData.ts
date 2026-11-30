@@ -6,7 +6,7 @@
  * - 缺数据 ⇒ `null` + `missing[]` 原因，**不得 0 顶替**（R1）；
  * - 纯只读：本模块不产生任何委托/下单路径（R12）。
  */
-import type { PrismAccount, PrismDecision, PrismEquityPoint, PrismEvaluation, PrismFill, PrismOrder, PrismRun } from '../shared/prism.ts'
+import { PRISM_TARGETS, type PrismAccount, type PrismDecision, type PrismEquityPoint, type PrismEvaluation, type PrismFill, type PrismOrder, type PrismRun } from '../shared/prism.ts'
 
 export interface PrismMissing { what: string; why: 'no-source' | 'transient'; note: string }
 
@@ -264,7 +264,7 @@ export function prismPerformanceOf(
   equity: readonly PrismEquityPoint[],
   evaluation: PrismEvaluation | null,
   runs: readonly PrismRun[],
-): { returnPct: number | null; benchmarkPct: number | null; excessPct: number | null; maxDrawdown: number | null; hitRate: number | null; runsCount: number; tradingDays: number | null; latencyMs: number | null; tokenUsage: null; missing: PrismMissing[] } {
+): { returnPct: number | null; benchmarkPct: number | null; excessPct: number | null; maxDrawdown: number | null; hitRate: number | null; runsCount: number; tradingDays: number | null; latencyMs: number | null; tokenUsage: null; monthPct: number | null; yearPct: number | null; excessMonthPct: number | null; targetMonthPct: number; targetYearPct: number; monthTargetMet: boolean | null; yearTargetMet: boolean | null; missing: PrismMissing[] } {
   const missing: PrismMissing[] = []
   const first = equity[0]
   const last = equity.at(-1)
@@ -279,12 +279,29 @@ export function prismPerformanceOf(
   const excessPct = returnPct === null || benchmarkPct === null ? null : returnPct - benchmarkPct
   const maxDrawdown = num(evaluation?.drawdown?.value)
   const hitRate = num(evaluation?.hitRate?.value)
+  // 目标跟踪：用同月/同年首个净值点算 MTD/YTD；资本变动会失真，缺点写 —（不猜）
+  const lastDay = last?.day ?? ''
+  const monthPrefix = lastDay.slice(0, 7)
+  const yearPrefix = lastDay.slice(0, 4)
+  const firstMonth = equity.find((p) => p.day.startsWith(monthPrefix))
+  const firstYear = equity.find((p) => p.day.startsWith(yearPrefix))
+  const pctBetween = (a: PrismEquityPoint | undefined, b: PrismEquityPoint | undefined): number | null => {
+    if (a === undefined || b === undefined || !(a.equity > 0)) return null
+    return (b.equity / a.equity - 1) * 100
+  }
+  const monthPct = pctBetween(firstMonth, last)
+  const yearPct = pctBetween(firstYear, last)
+  const benchmarkMonthPct = firstMonth === undefined || last === undefined || firstMonth.benchmarkClose === null || last.benchmarkClose === null || firstMonth.benchmarkClose <= 0 ? null : (last.benchmarkClose / firstMonth.benchmarkClose - 1) * 100
+  const excessMonthPct = monthPct === null || benchmarkMonthPct === null ? null : monthPct - benchmarkMonthPct
+  const targetMonthPct = PRISM_TARGETS.monthPct
+  const targetYearPct = PRISM_TARGETS.yearPct
   const withEnd = runs.filter((r) => typeof r.finishedAt === 'number')
   const latencyMs = withEnd.length === 0 ? null : withEnd.reduce((a, r) => a + ((r.finishedAt as number) - r.startedAt), 0) / withEnd.length
   missing.push({ what: 'token 用量', why: 'no-source', note: 'token 用量无源' })
   return { returnPct, benchmarkPct, excessPct, maxDrawdown, hitRate, // 决策数 = 账本里实际保留的决策轮次（不掺累计计数、不估算丢失历史）
     runsCount: runs.length,
     // 交易日数：从建立模拟盘（最早净值点）到当前，按净值点日期去重、剔除周末
+    monthPct: monthPct === null ? null : Math.round(monthPct * 100) / 100, yearPct: yearPct === null ? null : Math.round(yearPct * 100) / 100, excessMonthPct: excessMonthPct === null ? null : Math.round(excessMonthPct * 100) / 100, targetMonthPct, targetYearPct, monthTargetMet: monthPct === null ? null : monthPct >= targetMonthPct, yearTargetMet: yearPct === null ? null : yearPct >= targetYearPct,
     tradingDays: (() => {
       const days = [...new Set(equity.map((p) => p.day))].filter((d) => {
         const at = Date.parse(`${d}T00:00:00+08:00`)

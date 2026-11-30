@@ -1369,6 +1369,7 @@ color-scheme:dark}
 .tw-ad-perf{flex:0 0 auto;gap:0;padding:0}
 .tw-ad-perf .tw-ad-card-head{padding:9px 12px 0}
 .tw-ad-hint-2{margin-left:auto;font-size:12px;color:var(--tw-muted)}
+.tw-ad-perf-goal{margin-top:6px;font-size:12px;color:var(--tw-muted);font-variant-numeric:tabular-nums;line-height:1.45}
 .tw-ad-perf-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin:8px 12px 0;border-radius:6px;overflow:hidden;background:var(--tw-border);border:1px solid var(--tw-border)}
 .tw-ad-perf-row>div{min-width:0;padding:6px 4px;text-align:center;background:var(--tw-bg)}
 .tw-ad-perf-row span{display:block;font-size:12px;color:var(--tw-muted);letter-spacing:.3px;margin-bottom:1px}

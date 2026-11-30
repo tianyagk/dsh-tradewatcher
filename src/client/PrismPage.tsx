@@ -52,7 +52,7 @@ interface DeskFlowItem { at?: number; action?: string; reason?: string; targetPr
 interface DeskThesis { text?: string | null; at?: number | null; kind?: string | null }
 interface DeskHolding { secid: string; prevClose?: number | null; dayPnl?: number | null; thesis?: DeskThesis | null }
 interface DeskOverview { totalAssets?: number | null; cash?: number | null; positionPct?: number | null; available?: number | null }
-interface DeskPerformance { returnPct?: number | null; excessPct?: number | null; maxDrawdown?: number | null; runsCount?: number | null; hitRate?: number | null; tokenUsage?: number | null }
+interface DeskPerformance { returnPct?: number | null; excessPct?: number | null; maxDrawdown?: number | null; runsCount?: number | null; hitRate?: number | null; tokenUsage?: number | null; monthPct?: number | null; yearPct?: number | null; excessMonthPct?: number | null; targetMonthPct?: number; targetYearPct?: number; monthTargetMet?: boolean | null; yearTargetMet?: boolean | null }
 interface DeskLimits { limit?: number | null; used?: number | null; available?: number | null; limitState?: string }
 interface DeskPosRow { secid: string; name: string; qty: number; cost: number; price?: number | null; marketValue?: number | null; pnl?: number | null; weight?: number | null }
 interface DeskPositions { rows?: DeskPosRow[]; totalAssets?: number | null }
@@ -1377,6 +1377,8 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
             ...perfCells.map((c) => React.createElement('div', { key: c.key, title: c.title },
               React.createElement('span', null, c.label),
               React.createElement('b', null, c.value)))),
+          React.createElement('div', { key: 'goal', className: 'tw-ad-perf-goal', 'data-role': 'ad-perf-goal' },
+            `目标 月度 ≥+${pf.targetMonthPct ?? 1.5}% / 年度 ≥+${pf.targetYearPct ?? 18}% · 本月 ${pf.monthPct == null ? '—' : `${pf.monthPct >= 0 ? '+' : ''}${pf.monthPct.toFixed(2)}%`} · 本年 ${pf.yearPct == null ? '—' : `${pf.yearPct >= 0 ? '+' : ''}${pf.yearPct.toFixed(2)}%`}`),
           spark.has
             ? React.createElement('div', { key: 's', className: 'tw-ad-spark', ref: sparkRef, 'data-role': 'ad-spark' },
                 React.createElement(Sparkline, {

@@ -16,7 +16,7 @@ import type { AutoTFile, AutoTPlanRec, AutoTResultRec, PrismStore } from './pris
 import { COMMISSION_MIN, COMMISSION_RATE, DEFAULT_MAX_POS_PCT, TRANSFER_RATE, LedgerUnreadableError, PrismTradingStore, applyFeeCorrection, avgCostFromHistory, feesOf, clampDecision, copyAtCost, dayStartMismatchOf, equityPointOf, isEtfName, matchTick, placeDecision, productKeyOf, realizedFromIdentity, rebuildFromOrders, upsertEquity, type QuoteLite } from './prismAccount.ts'
 import { dataHome, type DataStore } from './store.ts'
 import type { PrismAccount, PrismDecision, PrismFill, PrismOrder, PrismRun, PrismSettings, PrismState } from '../shared/prism.ts'
-import { PRISM_INTERVAL_OPTIONS, PRISM_MAX_TIMES, PRISM_SKELETON_MAX } from '../shared/prism.ts'
+import { PRISM_INTERVAL_OPTIONS, PRISM_MAX_TIMES, PRISM_SKELETON_MAX, PRISM_TARGETS } from '../shared/prism.ts'
 import { applyPriceCorrection } from './prismCorrection.ts'
 import { indexTechTextOf } from './indexTech.ts'
 import { candidatesTextOf, type CandidateInput } from './candidateStats.ts'
@@ -449,6 +449,15 @@ export function autoTPayloadOf(
 }
 
 /** 用户配置的硬边界（与骨架冲突时以这里为准；模型必须按这些值填 limits） */
+export function goalsTextOf(): string {
+  return [
+    '【组合目标（用户设定，优先级低于硬风控）】',
+    `- 底线：阶段收益必须超过${PRISM_TARGETS.benchmark}指数；`,
+    `- 月度目标：≥ +${PRISM_TARGETS.monthPct.toFixed(1)}%/月；年度目标：≥ +${PRISM_TARGETS.yearPct}%/年；`,
+    '- 目标不是收益保证；达不到时优先控制回撤与风险约束，不得为追目标突破单票/总仓/止损/费用闸门。',
+  ].join('\n')
+}
+
 export function limitsTextOf(settings: {
   perStockPct?: number | null; stopLossPct?: number | null; perOrderYuan?: number | null
   maxPosPct?: number | null; maxDDPct?: number | null; minCashPct?: number | null
@@ -768,6 +777,7 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
     factors: await factorsCachedOf(deps, watch).catch(() => '【因子表】\n—（本轮取数失败）'),
     candidates: await candidatesCachedOf(deps, watch).catch(() => '【候选池（持仓 + 自选）】\n—（本轮取数失败）'),
     limits: limitsTextOf(deps.store.settings()),
+    goal: goalsTextOf(),
     autoT: await autoTContextOf(deps, account).catch(() => '【自动做T·可计划标的】\n—（ATR/振幅取数失败，本轮不要给 tPlans）'),
     drawdown: (() => {
       const st = deps.store.settings()

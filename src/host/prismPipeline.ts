@@ -47,6 +47,8 @@ export interface PrismInputs {
   autoT?: string
   /** P0-4：【本轮时点与节奏】周期/轮次/距收盘 */
   round?: string
+  /** 组合目标（用户设定） */
+  goal?: string
   /** P1-4：【上一轮决策与计划状态】 */
   plan?: string
   /** P1-7：【外盘与大宗】只读事实 */
@@ -102,6 +104,7 @@ const compileInput = (inputs: PrismInputs, withNews = true): string => {
     '【研判骨架】',
     inputs.skeleton.trim() || '—',
     ...(inputs.round !== undefined && inputs.round.trim() !== '' ? [inputs.round] : []),
+    ...(inputs.goal !== undefined && inputs.goal.trim() !== '' ? [inputs.goal] : []),
     ...(inputs.plan !== undefined && inputs.plan.trim() !== '' ? [inputs.plan] : []),
     ...(inputs.macro !== undefined && inputs.macro.trim() !== '' ? [inputs.macro] : []),
     ...(inputs.style !== undefined && inputs.style.trim() !== '' ? [inputs.style] : []),
