@@ -358,6 +358,8 @@ export interface PrismDecision {
   limits: { singlePct: number | null; totalPct: number | null; note: string | null; byIndustry?: PrismIndustryLimits }
   /** 本轮决策理由（一句话；orders 为空也必须给） */
   note?: string | null
+  /** 逐组候选扫描（可选；≥3 只的自选组都应覆盖） */
+  candidateScan?: Array<{ group: string; ret5?: number | null; breadth?: number | null; action: string; reason: string }>
   orders: Array<{ secid: string; side: 'buy' | 'sell'; price: number; shares: number; reason: string }>
   cancel: string[]
   /** v0.241.0：自动做T 计划（不占 orders；由引擎转成配对挂单） */

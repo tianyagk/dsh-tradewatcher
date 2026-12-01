@@ -307,6 +307,7 @@ export interface FlowRunInput {
   drawdown?: null | { triggered?: boolean; status?: string }
   decision?: null | {
     note?: string | null
+    candidateScan?: ReadonlyArray<{ group: string; action: string; reason?: string }>
     orders?: ReadonlyArray<unknown>
     cancel?: ReadonlyArray<unknown>
     rejects?: ReadonlyArray<{ secid: string; side: 'buy' | 'sell'; price: number; shares: number; reason: string }>
@@ -561,7 +562,7 @@ export function flowEntriesOf(input: {
       cats: ['scan'],
       title: `本轮决策 · 挂单 ${o} / 撤单 ${c} / 拦截 ${k}`,
       action: `本轮决策产出挂单 ${o} 笔、撤单 ${c} 笔、拦截 ${k} 笔`,
-      basis: plainOf(d?.note) ?? null,
+      basis: [plainOf(d?.note), (d?.candidateScan ?? []).length > 0 ? `候选扫描：${(d?.candidateScan ?? []).map((x) => `${x.group}=${x.action}${x.reason === undefined || x.reason === '' ? '' : `（${x.reason}）`}`).join('；')}` : null].filter((x): x is string => x !== null && x !== '').join('\n') || null,
       risk: gate ? `回撤闸门：${r.drawdown?.status ?? '触发，拒新买单'}` : parseErr !== null ? `解析失败：${digestOf(parseErr, 40)}` : (r.error === null || r.error === undefined ? '风控通过' : `执行失败：${digestOf(r.error, 40)}`),
       ms,
       review: null,

@@ -28,5 +28,6 @@ export const PRISM_DECISION_SCHEMA =
   '"limits":{"singlePct":数字或null,"totalPct":数字或null,"byIndustry":{"行业":数字},"note":"仓位上限依据"},' +
   '"orders":[{"secid":"1.600519","side":"buy|sell","price":数字,"shares":整百,"reason":"原因"}],' +
   '"cancel":["订单id"],' +
-  '"tPlans":[{"secid":"1.600519","direction":"buy-first|sell-first","buyPrice":数字,"sellPrice":数字,"shares":整百,"observe":"观察","reasoning":"推理","conclusion":"结论"}]}。' +
-  'tPlans 必须出现：没有计划就输出空数组 []；只对【自动做T·可计划标的】给计划。严格 JSON（不得注释、尾逗号、额外文字）；不要输出别的 JSON。'
+  '"tPlans":[{"secid":"1.600519","direction":"buy-first|sell-first","buyPrice":数字,"sellPrice":数字,"shares":整百,"observe":"观察","reasoning":"推理","conclusion":"结论"}],' +
+  '"candidateScan":[{"group":"分组名","ret5":数字或null,"breadth":0到1,"action":"候选|观察|回避|持仓","reason":"≤40字"}]}。' +
+  'tPlans 必须出现：没有计划就输出空数组 []；只对【自动做T·可计划标的】给计划。candidateScan 必须覆盖所有 ≥3 只的自选分组（无动作也要给观察/回避及原因）。严格 JSON（不得注释、尾逗号、额外文字）；不要输出别的 JSON。'

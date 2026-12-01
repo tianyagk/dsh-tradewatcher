@@ -11,6 +11,14 @@
 
 ---
 
+## v0.264.7 — candidateScan 结构化逐组扫描
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- Decision 新增可选 `candidateScan`：分组/5日动量/强于宽基比例/动作/原因；
+- schema 要求覆盖所有 ≥3 只自选组；
+- 解析并入 `PrismDecision`，决策流 SCAN 卡显示「候选扫描：…」。
+
 ## v0.264.6 — 全部分组进入风格扫描
 
 `npm run check` 全量 + build 73 + `tsc` 0。

@@ -544,6 +544,19 @@ export function parseDecisionDetailed(text: string | null): { decision: PrismDec
         if (typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100) byIndustry[name] = v
       }
     }
+    const scanField = raw['candidateScan']
+    const scanRaw = Array.isArray(scanField) ? scanField : []
+    if (scanField !== undefined && scanField !== null && !Array.isArray(scanField)) shapeErrors.push(`candidateScan 不是数组（实际 ${typeof scanField}）`)
+    const candidateScan = scanRaw
+      .filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object')
+      .map((x) => ({
+        group: typeof x['group'] === 'string' ? x['group'].trim() : '',
+        ret5: typeof x['ret5'] === 'number' && Number.isFinite(x['ret5']) ? x['ret5'] : null,
+        breadth: typeof x['breadth'] === 'number' && Number.isFinite(x['breadth']) ? x['breadth'] : null,
+        action: typeof x['action'] === 'string' ? x['action'].trim() : '',
+        reason: typeof x['reason'] === 'string' ? x['reason'].trim() : '',
+      }))
+      .filter((x) => x.group !== '' && x.action !== '')
     const tPlansField = raw['tPlans']
     const tPlansRaw = Array.isArray(tPlansField) ? tPlansField : []
     if (tPlansField !== undefined && tPlansField !== null && !Array.isArray(tPlansField)) shapeErrors.push(`tPlans 不是数组（实际 ${typeof tPlansField}）`)
@@ -581,6 +594,7 @@ export function parseDecisionDetailed(text: string | null): { decision: PrismDec
       orders,
       cancel,
       ...(tPlans.length === 0 ? {} : { tPlans }),
+      ...(candidateScan.length === 0 ? {} : { candidateScan }),
       rejects: [],
       parseError,
     }
