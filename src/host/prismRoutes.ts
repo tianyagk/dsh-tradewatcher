@@ -13,7 +13,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { PluginWebRoute } from './context.ts'
 import type { AutoTFile, AutoTPlanRec, AutoTResultRec, PrismStore } from './prismStore.ts'
-import { COMMISSION_MIN, COMMISSION_RATE, DEFAULT_MAX_POS_PCT, TRANSFER_RATE, LedgerUnreadableError, PrismTradingStore, applyFeeCorrection, avgCostFromHistory, feesOf, clampDecision, copyAtCost, dayStartMismatchOf, equityPointOf, isEtfName, matchTick, placeDecision, productKeyOf, realizedFromIdentity, rebuildFromOrders, upsertEquity, type QuoteLite } from './prismAccount.ts'
+import { COMMISSION_MIN, COMMISSION_RATE, DEFAULT_MAX_POS_PCT, TRANSFER_RATE, LedgerUnreadableError, PrismTradingStore, applyCashFlows, applyFeeCorrection, avgCostFromHistory, capitalOf, feesOf, clampDecision, copyAtCost, dayStartMismatchOf, equityPointOf, isEtfName, markCashFlowsApplied, matchTick, parsePlanInvalidOf, planExpireAtOf, placeDecision, previewCashFlows, productKeyOf, realizedFromIdentity, rebuildFromOrders, upsertEquity, watchPlanIdOf, watchPlansOfOrders, withCapitalSingleSource, type QuoteLite } from './prismAccount.ts'
 import { dataHome, type DataStore } from './store.ts'
 import type { PrismAccount, PrismDecision, PrismFill, PrismOrder, PrismRun, PrismSettings, PrismState } from '../shared/prism.ts'
 import { PRISM_INTERVAL_OPTIONS, PRISM_MAX_TIMES, PRISM_ORDER_SIZE, PRISM_SKELETON_MAX, PRISM_TARGETS } from '../shared/prism.ts'
@@ -845,7 +845,7 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
   })
   const pendingText = pending.length === 0
     ? '—'
-    : pending.map((o) => `${o.id}${o.channel === 'autoT' ? ` [T${o.leg === 'close' ? '回补' : '开'}]` : ''} ${o.side === 'buy' ? '买' : '卖'} ${o.name} ${o.shares}@${o.price} ${o.status}`).join('\n')
+    : pending.map((o) => `${o.id}${o.channel === 'autoT' ? ` [T${o.leg === 'close' ? '回补' : '开'}]` : ''} ${o.side === 'buy' ? '买' : '卖'} ${o.name} ${o.shares}@${o.price} ${o.status}${typeof o.planId === 'string' ? ` [条件单 ${o.planStatus ?? 'pending'}${o.planExpireDay ? `，到期 ${o.planExpireDay}` : ''}]` : ''}`).join('\n')
   const news = deps.store.news().items.slice().sort((a, b) => (a.time < b.time ? 1 : -1))
   const industryData = await industryDataOf(deps, account.positions.map((p) => p.secid))
   const exposure = industryExposureOf(account, accountPrices, industryData.map, deps.store.settings().industryLimits ?? {}, industryData.reason)
@@ -860,10 +860,12 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
   const stRound = deps.store.settings()
   const nowMs = (deps.now ?? Date.now)()
   const priorPlan = deps.store.planState()
+  // 条件计划状态（v0.267.0）：过期/失效/替换必须回灌给模型，不许只显示「待成交」
+  const priorWatchPlans = (priorPlan?.watchPlans ?? []) as Array<{ secid: string; side: string; shares: number; triggerPrice: number; expireAt?: string | null; status?: string; statusReason?: string | null }>
   const planText = priorPlan === null || priorPlan.day !== dayOf(nowMs)
     ? '【上一轮决策与计划状态】—（今日上一轮无记录）'
-    : `【上一轮决策与计划状态】${priorPlan.roundType} · ${priorPlan.tPlanPairIds.length} 条 T 计划 · ${priorPlan.mainOrderIds.length} 笔主单 · ${(priorPlan.watchPlans ?? []).length} 条条件计划${priorPlan.note === null ? '' : `；上轮 note：${priorPlan.note}`}。失败原因只作事实，本轮独立判断。`
-      + ((priorPlan.watchPlans ?? []).length === 0 ? '' : `\n条件计划：${(priorPlan.watchPlans ?? []).map((p) => `${p.secid} ${p.side} ${p.shares}@${p.triggerPrice}${p.expireAt ? `（到期 ${p.expireAt}）` : ''}`).join('；')}`)
+    : `【上一轮决策与计划状态】${priorPlan.roundType} · ${priorPlan.tPlanPairIds.length} 条 T 计划 · ${priorPlan.mainOrderIds.length} 笔主单 · ${priorWatchPlans.length} 条条件计划${priorPlan.note === null ? '' : `；上轮 note：${priorPlan.note}`}。失败原因只作事实，本轮独立判断。`
+      + (priorWatchPlans.length === 0 ? '' : `\n条件计划：${priorWatchPlans.map((p) => `${p.secid} ${p.side} ${p.shares}@${p.triggerPrice}${p.expireAt ? `（到期 ${p.expireAt}）` : ''}［${p.status ?? 'pending'}${p.statusReason ? `：${p.statusReason}` : ''}］`).join('；')}`)
   const hm = hhmmOf(nowMs)
   const mins = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
   const closeMins = mins < 11 * 60 + 30 ? 11 * 60 + 30 : mins < 13 * 60 ? 13 * 60 : 15 * 60
@@ -1318,19 +1320,43 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
   }
 }
 
-/** 条件计划直接落成限价委托：触发条件就是挂单价格，不再在 SCAN 里二次判断 */
+/**
+ * 条件计划直接落成限价委托：触发条件就是挂单价格，不再在 SCAN 里二次判断。
+ *
+ * v0.267.0（条件单生命周期）：落单时**保留计划身份**——`planId`（标的+方向稳定）、`planVersion`、
+ * `expireAt`（换算成当日 15:00 北京；原日期留在 `planExpireDay`）、`planInvalidIf`、`planStatus`。
+ * 旧实现把 watchPlans 拍平成普通挂单 ⇒ 次日按「当日未成交」无声撤单、UI 仍显示待成交。
+ *
+ * `today` = 北京日期 `YYYY-MM-DD`。已过期的计划不再落单，但**必须留拒绝原因**（不是静默丢弃）。
+ */
 export function materializeWatchPlans(decision: PrismDecision, today: string): PrismDecision {
   const plans = decision.watchPlans ?? []
   if (plans.length === 0) return decision
   const orders: PrismDecision['orders'] = [...decision.orders]
+  const rejects: PrismDecision['rejects'] = [...decision.rejects]
   for (const p of plans) {
-    if (typeof p.expireAt === 'string' && p.expireAt !== '' && p.expireAt < today) continue
+    const expireDay = typeof p.expireAt === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.expireAt.trim()) ? p.expireAt.trim() : null
+    if (expireDay !== null && expireDay < today) {
+      rejects.push({
+        secid: p.secid, side: p.side, price: p.triggerPrice, shares: p.shares,
+        reason: `条件单已过期（到期 ${expireDay}），本轮不落单`,
+      })
+      continue
+    }
+    // 无显式到期日 ⇒ 当日有效：截止时刻按今天 15:00 写死在委托上（不再依赖「次日神秘失败」）
+    const expireAt = planExpireAtOf(expireDay ?? today)
     orders.push({
       secid: p.secid, side: p.side, price: p.triggerPrice, shares: p.shares,
-      reason: `条件单：${p.reason ?? '触发价挂单'}${p.expireAt ? `（到期 ${p.expireAt}）` : ''}`,
+      reason: `条件单：${p.reason ?? '触发价挂单'}${expireDay === null ? '（当日有效）' : `（到期 ${expireDay}）`}`,
+      planId: watchPlanIdOf(p),
+      planVersion: 1,
+      ...(expireAt === null ? {} : { expireAt, ...(expireDay === null ? {} : { planExpireDay: expireDay }) }),
+      planInvalidIf: p.invalid ?? null,
+      ...((() => { const inv = parsePlanInvalidOf(p.invalid); return inv === null ? {} : { planInvalidPrice: inv.price, planInvalidDirection: inv.direction } })()),
+      planStatus: 'pending',
     })
   }
-  return { ...decision, orders, watchPlans: [] }
+  return { ...decision, orders, rejects, watchPlans: [] }
 }
 
 export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promise<Awaited<ReturnType<typeof runPrismAnalysis>>> {
@@ -1411,12 +1437,18 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   run.drawdown = drawdown
   // 边界口径：用 run 触发时刻（startedAt），不是分析结束后的墙钟；14:59:09 ⇒ 14:59 可下单
   run.decision = applyRoundBudget(applyFeeGate(run.decision, account.positions), { maxBuyOrders: settingsNow.maxBuyOrdersPerRound ?? 4, maxTPlans: settingsNow.maxTPlansPerRound ?? 2 })
-  const result = await placeDecision(deps.trading, run.decision, run.startedAt, quotes)
+  // v0.267.0：回撤冻结状态随账户持久化 —— 撮合前（matchTick）也认它，闸门触发后旧买单不会成交
+  const buyFreezeReason = drawdown.triggered
+    ? `日回撤 ${drawdown.dailyPct === null ? '—' : `${drawdown.dailyPct.toFixed(2)}%`} / 累计 ${drawdown.cumulativePct === null ? '—' : `${drawdown.cumulativePct.toFixed(2)}%`} 触发冻结（${drawdown.status}）`
+    : null
+  const result = await placeDecision(deps.trading, run.decision, run.startedAt, quotes, { buyFreezeReason })
   // 保留裁剪/去重阶段的 rejects（此前被 placeDecision 的 rejects 覆盖 ⇒ 去重闸留痕会消失）
   run.decision = { ...run.decision, rejects: [...run.decision.rejects, ...result.rejects] }
   await placeAutoTPairs(deps, run).catch((error) => { run.error = `自动做T下单失败：${String((error as Error)?.message ?? error)}` })
   // P1-4：持久化本轮计划状态，供下一轮提示词回灌（跨重启可见）
   const autoTNow = await deps.trading.autoT()
+  // v0.267.0：条件计划从委托账本派生（含 planId/version/到期/失效条件/状态），不再每轮清空
+  const watchPlansNow = watchPlansOfOrders(deps.trading.orders()).slice(0, 40)
   await deps.store.savePlanState({
     day: dayOf(run.startedAt),
     updatedAt: Date.now(),
@@ -1424,6 +1456,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
     note: run.decision.note ?? null,
     mainOrderIds: deps.trading.orders().filter((o) => o.day === dayOf(run.startedAt) && o.channel !== 'autoT' && o.decidedAt >= run.startedAt).map((o) => o.id),
     tPlanPairIds: autoTNow.plans.filter((p) => p.day === dayOf(run.startedAt) && (p.status === 'waiting' || p.status === 'planned')).map((p) => p.pairId),
+    ...(watchPlansNow.length === 0 ? {} : { watchPlans: watchPlansNow }),
   }).catch(() => undefined)
   // P0-1：`limits` 只回显 settings 的权威值（模型自报值既不参与裁剪，也不得落盘冒充上限）。
   // 未配置 maxPosPct ⇒ 回显引擎安全默认（默认值 95%），与 clamp 使用的 effectiveTotal 一致。
@@ -1472,7 +1505,9 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
           kickNews(store)
           const account = deps.trading.account()
           const settings = store.settings()
-          const accountView = { ...account, capital: settings.capital ?? account.capital ?? account.capitalLimit }
+          // v0.267.0：`account.capital` 是唯一累计投入资本 —— GET 只用账户真实值，
+          // 不得再用 `settings.capital`（兼容展示字段）覆盖；`capitalLimit` 与它同值回显。
+          const accountView = withCapitalSingleSource(account)
           const quotes = await quoteLiteOf(deps, accountView.positions.map((p) => p.secid)).catch(() => ({}))
           // P2-7：复用同一份行情判断净值点是否变化 —— 没变就 0 次写盘、0 次基准 K 线取数
           await recordEquity(deps, Date.now(), quotes)
@@ -1523,7 +1558,7 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
           return
         }
         try {
-          const body = (await readBody(req)) as { op?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; action?: unknown; times?: unknown; intervalSec?: unknown; text?: unknown; slot?: unknown; capitalLimit?: unknown; orderId?: unknown; provider?: unknown; model?: unknown; industryLimits?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; secid?: unknown; at?: unknown; price?: unknown; newPrice?: unknown; basis?: unknown; backupOf?: unknown; cash?: unknown } | null
+          const body = (await readBody(req)) as { op?: unknown; shares?: unknown; cost?: unknown; confirm?: unknown; action?: unknown; times?: unknown; intervalSec?: unknown; text?: unknown; slot?: unknown; capitalLimit?: unknown; orderId?: unknown; provider?: unknown; model?: unknown; industryLimits?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; secid?: unknown; at?: unknown; price?: unknown; newPrice?: unknown; basis?: unknown; backupOf?: unknown; cash?: unknown; includeLegacy?: unknown } | null
           const action = body !== null && typeof body.action === 'string' ? body.action : ''
           if (action === 'ledgerRepair') {
             // P0-2 首次修复：从 *.bak / .corrupt-* 恢复；成功后才解除 degraded
@@ -1572,11 +1607,11 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               deps.trading.assertWritable('持仓调整')
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('持仓调整')
-              const beforeAccount = deps.trading.account()
+              const beforeAccount = withCapitalSingleSource(deps.trading.account())
               const r = applyPositionOp(beforeAccount, input, Date.now())
               if (!r.ok) return r
               // 手工持仓调整是账外/成本修正：用当前价计算调整前后权益差，资本与当日基准同步调整 ⇒ 不进盈亏
-              const afterAccount = r.account!
+              const afterAccount = withCapitalSingleSource(r.account!)
               const secids = [...new Set([...beforeAccount.positions, ...afterAccount.positions].map((p) => p.secid))]
               const quotes = await (deps.quotes ?? fetchQuotes)(secids).catch(() => ({} as Record<string, { price?: number | null }>))
               const valueOf = (a: typeof afterAccount): number => a.cash + a.positions.reduce((sum, p) => {
@@ -1584,9 +1619,12 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
                 return sum + p.qty * (typeof px === 'number' && px > 0 ? px : p.cost)
               }, 0)
               const equityDelta = Math.round((valueOf(afterAccount) - valueOf(beforeAccount)) * 100) / 100
+              // 资金单源：capital 与兼容别名 capitalLimit 同步；dayStartEquity 同步 ⇒ 调整不进当日盈亏
+              const capitalAfter = Math.round((capitalOf(afterAccount) + equityDelta) * 100) / 100
               const adjusted = {
                 ...afterAccount,
-                capital: Math.round((afterAccount.capital + equityDelta) * 100) / 100,
+                capital: capitalAfter,
+                capitalLimit: capitalAfter,
                 dayStartEquity: afterAccount.dayStartEquity === null ? null : Math.round((afterAccount.dayStartEquity + equityDelta) * 100) / 100,
               }
               // 持仓调整也必须与 orders/equity 一起走"三账本一次写"，不能只改 account
@@ -1597,6 +1635,7 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             if (result.entry !== undefined) appendPrismLedger(deps.trading.dirOf(), result.entry)
             // 手工持仓修正不是市场亏损：重置回撤基线，避免把修正当成回撤锁死新买
             await store.resetDrawdownBaseline(Date.now())
+            await store.saveCapital(result.account!.capital).catch(() => undefined)
             send(res, 200, { ok: true, positions: result.account!.positions, note: result.note })
             return
           }
@@ -1812,53 +1851,111 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             return
           }
           if (action === 'reconcileFlows') {
-            // 一次性校正历史现金入金/出金：只调整资本与当日基准，不改现金/持仓/realized
-            const entries = readPrismLedger(deps.trading.dirOf()) as Array<{ secid?: string; before?: { qty?: number }; after?: { qty?: number }; ts?: number }>
-            let total = 0
-            let today = 0
-            const day = dayOf(Date.now())
-            for (const e of entries) {
-              if (e.secid !== 'CASH' || e.before?.qty === undefined || e.after?.qty === undefined) continue
-              const d = Math.round((e.after.qty - e.before.qty) * 100) / 100
-              total += d
-              if (e.ts !== undefined && dayOf(e.ts) === day) today += d
+            /**
+             * 外部资金流对账（v0.267.0）：
+             *   · 默认 **只读预览**：算差异、给 total/today + 应用状态，不写任何东西；
+             *   · `confirm: true` 才执行，且**只应用未应用过的 CASH 流水**（按流水 id 记在账户上）；
+             *   · 重复调用（含进程重启后）不会二次改 capital/dayStartEquity。
+             */
+            if (deps.trading.degraded) {
+              // 账本读不到 ⇒ 不拿 null 金额做预览（预览也不许看起来「正常」）
+              send(res, 503, { ok: false, degraded: true, error: deps.trading.ledgerError() ?? '账本不可读，已停止写入', ledger: deps.trading.degradedInfo() })
+              return
             }
-            const next = await deps.trading.runExclusive(async () => {
-              await deps.trading.reloadForWrite()
-              const a = deps.trading.account()
-              const value = {
-                ...a,
-                capital: Math.round((a.capital + total) * 100) / 100,
-                dayStartEquity: a.dayStartEquity === null ? null : Math.round((a.dayStartEquity + today) * 100) / 100,
-              }
-              await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
-              return value
+            const confirm = body?.confirm === true
+            const readEntries = (): Parameters<typeof previewCashFlows>[0] => readPrismLedger(deps.trading.dirOf()) as Parameters<typeof previewCashFlows>[0]
+            const now = Date.now()
+            const day = dayOf(now)
+            const summarize = (p: ReturnType<typeof previewCashFlows>): Record<string, unknown> => ({
+              flowTotal: p.total,
+              flowToday: p.today,
+              applied: { count: p.appliedCount, total: p.appliedTotal },
+              pending: { count: p.pending, total: p.total, today: p.today },
+              rows: p.rows,
+              truncated: p.truncated,
+              allRows: p.allRows,
             })
-            await store.resetDrawdownBaseline(Date.now())
-            send(res, 200, { ok: true, account: next, flowTotal: total, flowToday: today })
+            if (!confirm) {
+              const account = withCapitalSingleSource(deps.trading.account())
+              const allPreview = previewCashFlows(readEntries(), [], day, 5_000)
+              const legacy = account.cashFlowApplied === undefined
+              const appliedIds = legacy && body?.includeLegacy !== true ? allPreview.rows.map((r) => r.id) : (account.cashFlowApplied ?? [])
+              const preview = previewCashFlows(readEntries(), appliedIds, day, 5_000)
+              send(res, 200, {
+                ok: true,
+                action: 'reconcileFlows',
+                preview: true,
+                readOnly: true,
+                legacy,
+                note: legacy
+                  ? '旧账本没有 cashFlowApplied 迁移标记：历史 CASH 已按旧路径计入资本，默认不重算；如确认要迁移历史流水，传 includeLegacy:true 后再 confirm。'
+                  : '只读预览：未写入任何账本。确认无误后带 confirm:true 再调用一次。',
+                account,
+                ...summarize(preview),
+              })
+              return
+            }
+            const accountForLegacy = withCapitalSingleSource(deps.trading.account())
+            if (accountForLegacy.cashFlowApplied === undefined && body?.includeLegacy !== true) {
+              send(res, 409, { ok: false, action: 'reconcileFlows', error: '旧账本缺少 cashFlowApplied 迁移标记；为避免重复校正，默认拒绝执行。确认要迁移历史流水时传 includeLegacy:true。' })
+              return
+            }
+            const applied = await deps.trading.runExclusive(async () => {
+              deps.trading.assertWritable('对账资金流水')
+              await deps.trading.reloadForWrite()
+              deps.trading.assertWritable('对账资金流水')
+              // 锁内重读流水 + 账户幂等账（避免预览到执行之间的 TOCTOU 与重复应用）
+              const account = withCapitalSingleSource(deps.trading.account())
+              const fresh = previewCashFlows(readEntries(), body?.includeLegacy === true ? [] : (account.cashFlowApplied ?? []), day, 5_000)
+              const result = applyCashFlows(account, fresh, Date.now())
+              if (result.applied > 0) {
+                await deps.trading.saveAll({ account: result.account, orders: deps.trading.orders(), fills: deps.trading.fills() })
+              }
+              return { result, preview: fresh }
+            })
+            // 资金变动不是市场亏损：只在实际写入时重置回撤基线（预览不动任何状态）
+            if (applied.result.applied > 0) {
+              await store.resetDrawdownBaseline(Date.now())
+              await store.saveCapital(applied.result.account.capital).catch(() => undefined)
+            }
+            send(res, 200, {
+              ok: true,
+              action: 'reconcileFlows',
+              preview: false,
+              readOnly: false,
+              appliedNow: applied.result.applied,
+              account: applied.result.account,
+              ...summarize(applied.preview),
+              note: applied.result.applied === 0
+                ? '没有待应用的 CASH 流水（重复调用不会二次校正）'
+                : `已应用 ${applied.result.applied} 条流水，资本 ${applied.result.total >= 0 ? '+' : ''}${applied.result.total}，当日基准 ${applied.result.today >= 0 ? '+' : ''}${applied.result.today}`,
+            })
             return
           }
           if (action === 'cash') {
-            // 「现金持仓可编辑」：用户直接设当前现金余额（不动 realized，不补记成交）
+            // 现金可编辑
             const cash = Number(body?.cash)
             if (!Number.isFinite(cash) || cash < 0) { send(res, 400, { ok: false, error: '现金必须是非负数' }); return }
             const next = await deps.trading.runExclusive(async () => {
               deps.trading.assertWritable('调整现金')
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('调整现金')
-              const account = deps.trading.account()
+              const account = withCapitalSingleSource(deps.trading.account())
               const before = account.cash
               const delta = Math.round((cash - before) * 100) / 100
-              const value = {
+              const base = {
                 ...account, cash: Math.round(cash * 100) / 100,
-                // 入金/出金是外部资金流：同步调整资本与当日基准，盈亏不含它
-                capital: Math.round((account.capital + delta) * 100) / 100,
                 dayStartEquity: account.dayStartEquity === null ? null : Math.round((account.dayStartEquity + delta) * 100) / 100,
+                capital: Math.round((account.capital + delta) * 100) / 100,
+                capitalLimit: Math.round((account.capital + delta) * 100) / 100,
               }
+              // 本次编辑已同步资本 ⇒ 该 CASH 流水记入幂等账，reconcileFlows 不得再算一次
+              const ledgerId = `C${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
+              const value = markCashFlowsApplied(base, [ledgerId])
               await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
               // 现金是账外注资/提取：必须留痕（审计 A5），否则净值凭空变化且无记录
               appendPrismLedger(deps.trading.dirOf(), {
-                id: `C${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
+                id: ledgerId,
                 ts: Date.now(), kind: 'manual-adjust', op: 'update', secid: 'CASH',
                 before: { qty: before, cost: 1 }, after: { qty: value.cash, cost: 1 },
                 note: `现金 ${before} → ${value.cash}（差额 ${Math.round((value.cash - before) * 100) / 100}，账外资金变动）`,
@@ -1867,6 +1964,7 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             })
             // 现金直接编辑是账外注资/提取；不是市场亏损，重置回撤基线
             await store.resetDrawdownBaseline(Date.now())
+            await store.saveCapital(next.capital).catch(() => undefined)
             send(res, 200, { ok: true, account: next })
             return
           }
@@ -1982,8 +2080,9 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               deps.trading.assertWritable('调整资金上限')
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('调整资金上限')
-              const account = deps.trading.account()
-              const delta = Math.round((limit - account.capitalLimit) * 100) / 100
+              const account = withCapitalSingleSource(deps.trading.account())
+              // 资金单源：差额按 `capital`（不是兼容别名）算；capitalLimit 同步同值
+              const delta = Math.round((limit - capitalOf(account)) * 100) / 100
               const cash = Math.round((account.cash + delta) * 100) / 100
               if (cash < 0) return { error: '资金上限低于当前持仓成本 + 已用现金，不能把现金改为负数' as const }
               const value = { ...account, capital: limit, capitalLimit: limit, cash, dayStartEquity: account.dayStartEquity === null ? null : Math.round((account.dayStartEquity + delta) * 100) / 100 }
@@ -2008,12 +2107,13 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               deps.trading.assertWritable('按成本复制持仓')
               await deps.trading.reloadForWrite()
               deps.trading.assertWritable('按成本复制持仓')
-              const account = deps.trading.account()
-              const capitalBefore = account.capitalLimit
+              const account = withCapitalSingleSource(deps.trading.account())
+              const capitalBefore = capitalOf(account)
               const capitalAfter = Math.max(capitalBefore, required)
               const raised = capitalAfter > capitalBefore
-              const result = copyAtCost(rows, { ...account, capitalLimit: capitalAfter, capital: capitalAfter }, Date.now())
-              result.account.capital = capitalAfter
+              const result = copyAtCost(rows, { ...account, capital: capitalAfter, capitalLimit: capitalAfter }, Date.now())
+              // 资金单源：复制后的账户资本与兼容别名同值；复制 = 新账本 ⇒ 不继承旧账本的回撤冻结
+              result.account = { ...result.account, capital: capitalAfter, capitalLimit: capitalAfter, buyFreezeReason: null, dayStartEquity: capitalAfter }
               // 复制 = 新账本：旧挂单全部作废（否则旧买单用新现金成交、旧卖单卖掉新持仓）
               for (const o of deps.trading.orders()) {
                 if (o.status === 'pending') { o.status = 'cancelled'; o.cancelledAt = Date.now(); o.cancelReason = '复制重置'; o.cancelCode = 'copy-reset' }
@@ -2065,10 +2165,24 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             return
           }
           if (action === 'match') {
+            // v0.267.0：撮合前再查一次回撤冻结与候选池（与落单同口径，不新建旁路）
+            const settingsNow = store.settings()
+            const gateNow = drawdownGateOf(deps.trading.equity(), store.runs().at(-1)?.drawdown ?? null, Date.now(), {
+              dailyLimitPct: typeof settingsNow.maxDDPct === 'number' ? settingsNow.maxDDPct : 3,
+              cumulativeLimitPct: typeof settingsNow.maxCumDDPct === 'number' ? settingsNow.maxCumDDPct : 10,
+              baseAt: settingsNow.gateBaseAt,
+            })
+            const poolNow = candidatePoolOf(deps.trading.account().positions, deps.data.watchData().items)
             const result = await matchTick(deps.trading, {
               quotes: (secids) => quoteLiteOf(deps, secids),
               bars: (secid, day) => import('./prismAccount.ts').then((m) => m.fetchOneMinuteBars(secid, day)),
-              participationRate: store.settings().participationRate ?? 0.1,
+              participationRate: settingsNow.participationRate ?? 0.1,
+              gates: {
+                buyFreezeReason: gateNow.triggered
+                  ? `日回撤 ${gateNow.dailyPct === null ? '—' : `${gateNow.dailyPct.toFixed(2)}%`} / 累计 ${gateNow.cumulativePct === null ? '—' : `${gateNow.cumulativePct.toFixed(2)}%`} 触发冻结（${gateNow.status}）`
+                  : null,
+                poolReasonOf: (secid) => (poolNow.has(secid) ? null : '候选池外标的（不在「持仓 + 可交易自选」内），拒绝成交'),
+              },
             })
             send(res, 200, { ok: true, ...result, trading: tradingOf(deps.trading) })
             return

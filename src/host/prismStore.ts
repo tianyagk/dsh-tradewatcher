@@ -6,6 +6,7 @@
  *   · `prism-skeleton.md`    纯文本（`writeFileAtomic`；首次打开写默认骨架）
  *   · `prism-news.json`      `{status, items}`（保留 24h）
  *   · `prism-runs.json`      `{runs}`（保留最近 20 次）
+ *   · `prism-runs-archive.jsonl`  完整 run（replaceRun 的最终版；同 startedAt 只留一条）
  *
  * 坏文件先隔离（`.corrupt-*`）再重建；单进程只允许一个实例（由 core 内核持有）。
  */
@@ -26,7 +27,7 @@ import {
   type PrismTarget,
 } from '../shared/prism.ts'
 import { dataHome } from './store.ts'
-import { readJsonForUpdate, updateJsonLocked } from './lock.ts'
+import { readJsonForUpdate, updateJsonLocked, withFileLock } from './lock.ts'
 import { ReadGuard, quarantineFile } from './readGuard.ts'
 import { writeFileAtomic } from './atomic.ts'
 import { beijingIsoOf, dayOf, parseMarketStamp } from './time.ts'
@@ -98,6 +99,9 @@ export class PrismStore {
   private newsStatus: PrismNewsStatus = { ...DEFAULT_STATUS }
   private newsItems: PrismNewsItem[] = []
   private runsValue: PrismRun[] = []
+  /** 归档里已出现过的 `startedAt`（懒加载一次，之后随追加/替换更新，避免每次读写整份 JSONL） */
+  private archivedStartsValue: Set<number> | null = null
+  private archivedStartsLoading: Promise<Set<number>> | null = null
   private autoTValue: AutoTFile = { plans: [], trades: [], results: [] }
   private planStateValue: PrismPlanState | null = null
   private reviewsValue: PrismReviewRec[] = []
@@ -151,7 +155,7 @@ export class PrismStore {
   }
 
   private async loadSettings(): Promise<void> {
-    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; lastReviewDay?: unknown }>('prism-settings.json')
+    const disk = await this.loadJson<{ times?: unknown; intervalSec?: unknown; lastAutoAt?: unknown; lastFired?: unknown; model?: unknown; capital?: unknown; participationRate?: unknown; industryLimits?: unknown; perStockPct?: unknown; stopLossPct?: unknown; perOrderYuan?: unknown; maxPosPct?: unknown; maxDDPct?: unknown; minCashPct?: unknown; maxCumDDPct?: unknown; gateBaseAt?: unknown; autoT?: unknown; maxBuyOrdersPerRound?: unknown; maxTPlansPerRound?: unknown; lastReviewDay?: unknown; minOrderYuan?: unknown; regularOrderMinYuan?: unknown; regularOrderMaxYuan?: unknown; coreOrderMinYuan?: unknown; coreOrderMaxYuan?: unknown }>('prism-settings.json')
     if (disk === null) return
     // 严格 HH:MM（旧正则 ^\d{2}:\d{2}$ 会放过 99:99）
     const times = Array.isArray(disk.times) ? disk.times.filter((t): t is string => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t)) : []
@@ -217,6 +221,11 @@ export class PrismStore {
       maxTPlansPerRound: typeof disk.maxTPlansPerRound === 'number' && disk.maxTPlansPerRound >= 1 && disk.maxTPlansPerRound <= 10 ? Math.floor(disk.maxTPlansPerRound) : 2,
       ...(autoT === undefined ? {} : { autoT }),
       ...(typeof disk.lastReviewDay === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(disk.lastReviewDay) ? { lastReviewDay: disk.lastReviewDay } : {}),
+      ...(typeof disk.minOrderYuan === 'number' && Number.isFinite(disk.minOrderYuan) && disk.minOrderYuan >= 0 ? { minOrderYuan: disk.minOrderYuan } : {}),
+      ...(typeof disk.regularOrderMinYuan === 'number' && Number.isFinite(disk.regularOrderMinYuan) && disk.regularOrderMinYuan >= 0 ? { regularOrderMinYuan: disk.regularOrderMinYuan } : {}),
+      ...(typeof disk.regularOrderMaxYuan === 'number' && Number.isFinite(disk.regularOrderMaxYuan) && disk.regularOrderMaxYuan >= 0 ? { regularOrderMaxYuan: disk.regularOrderMaxYuan } : {}),
+      ...(typeof disk.coreOrderMinYuan === 'number' && Number.isFinite(disk.coreOrderMinYuan) && disk.coreOrderMinYuan >= 0 ? { coreOrderMinYuan: disk.coreOrderMinYuan } : {}),
+      ...(typeof disk.coreOrderMaxYuan === 'number' && Number.isFinite(disk.coreOrderMaxYuan) && disk.coreOrderMaxYuan >= 0 ? { coreOrderMaxYuan: disk.coreOrderMaxYuan } : {}),
     }
   }
 
@@ -503,31 +512,177 @@ export class PrismStore {
 
   private archivePath(): string { return this.pathOf('prism-runs-archive.jsonl') }
 
-  /** 把被 20 条窗口挤出的完整 run 追加到归档（JSONL；不参与实时回包） */
-  private async archiveRuns(evicted: PrismRun[]): Promise<void> {
-    if (evicted.length === 0) return
-    await mkdir(this.dir, { recursive: true }).catch(() => undefined)
-    const lines = evicted.map((r) => `${JSON.stringify(r)}\n`).join('')
-    await appendFile(this.archivePath(), lines, 'utf8').catch(() => undefined)
+  /**
+   * 归档索引：文件里出现过的 `startedAt`（坏行忽略，读取侧另行留痕）。
+   * 懒加载一次；之后的追加/替换同步维护。用于判断「追加」还是「覆盖」，避免每次
+   * 归档都重写整份 JSONL（真实归档按 40KB/轮增长）。
+   */
+  private async archivedStarts(): Promise<Set<number>> {
+    if (this.archivedStartsValue !== null) return this.archivedStartsValue
+    if (this.archivedStartsLoading === null) {
+      this.archivedStartsLoading = (async () => {
+        const starts = new Set<number>()
+        let raw = ''
+        try {
+          raw = await readFile(this.archivePath(), 'utf8')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+        }
+        for (const line of raw.split('\n')) {
+          if (line.trim() === '') continue
+          try {
+            const parsed = JSON.parse(line) as unknown
+            if (isRun(parsed)) starts.add(parsed.startedAt)
+          } catch { /* 坏行交给 archivedRuns 留痕；索引只需要能识别的行 */ }
+        }
+        return starts
+      })()
+    }
+    try {
+      const starts = await this.archivedStartsLoading
+      this.archivedStartsValue = starts
+      return starts
+    } finally {
+      this.archivedStartsLoading = null
+    }
   }
 
-  /** 盘后回看：完整归档（可按 day >= since 过滤）；坏行跳过 */
-  async archivedRuns(sinceDay?: string): Promise<PrismRun[]> {
-    try {
-      const raw = await readFile(this.archivePath(), 'utf8')
-      const out: PrismRun[] = []
+  /** 追加若干 run（调用方须已确认这些 `startedAt` 不在归档索引里） */
+  private async appendArchive(runs: PrismRun[]): Promise<void> {
+    await withFileLock(this.archivePath(), async () => {
+      await mkdir(this.dir, { recursive: true }).catch(() => undefined)
+      const lines = runs.map((r) => `${JSON.stringify(normalizeRunOf(r))}\n`).join('')
+      await appendFile(this.archivePath(), lines, 'utf8')
+    })
+  }
+
+  /**
+   * 用最终版本覆盖归档里同一 `startedAt` 的行（不新增）。
+   *
+   * 返回值：是否至少命中并替换了一条。没有匹配行 ⇒ 不写盘，由调用方决定是否追加。
+   * 坏行原样保留（读取侧跳过并留痕），不因一行坏就整份丢弃；
+   * 读-改-写放在文件锁内，避免与另一进程的归档追加互相覆盖。
+   */
+  private async replaceArchiveLines(runs: PrismRun[]): Promise<boolean> {
+    if (runs.length === 0) return false
+    const latest = new Map<number, PrismRun>()
+    for (const r of runs) latest.set(r.startedAt, normalizeRunOf(r))
+    return await withFileLock(this.archivePath(), async () => {
+      let raw = ''
+      try {
+        raw = await readFile(this.archivePath(), 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+      }
+      const out: string[] = []
+      const seen = new Set<number>()
+      let matched = false
       for (const line of raw.split('\n')) {
         if (line.trim() === '') continue
-        try {
-          const r = JSON.parse(line) as unknown
-          if (isRun(r) && (sinceDay === undefined || String((r as { day?: unknown }).day) >= sinceDay)) out.push(normalizeRunOf(r))
-        } catch { /* skip bad line */ }
+        let parsed: unknown = null
+        try { parsed = JSON.parse(line) as unknown } catch { /* 坏行原样保留，读取侧跳过并留痕 */ }
+        if (parsed !== null && isRun(parsed)) {
+          const start = (parsed as PrismRun).startedAt
+          const replacement = latest.get(start)
+          if (replacement !== undefined) {
+            matched = true
+            if (!seen.has(start)) {
+              out.push(`${JSON.stringify(replacement)}\n`)
+              seen.add(start)
+            }
+            continue
+          }
+        }
+        out.push(`${line}\n`)
       }
-      return out
-    } catch { return [] }
+      if (!matched) return false
+      const next = out.join('')
+      if (next !== raw) await writeFileAtomic(this.archivePath(), next)
+      const starts = this.archivedStartsValue
+      if (starts !== null) for (const run of latest.values()) starts.add(run.startedAt)
+      return true
+    })
   }
 
-  /** 同一轮（startedAt 相同）替换：盘后 rejects 等后置信息要能落盘 */
+  /** 把被 20 条窗口挤出的完整 run 写入归档（同日 startedAt 已在档 ⇒ 不重复追加） */
+  private async archiveRuns(evicted: PrismRun[]): Promise<void> {
+    if (evicted.length === 0) return
+    try {
+      const starts = await this.archivedStarts()
+      const fresh = evicted.filter((r) => !starts.has(r.startedAt))
+      if (fresh.length === 0) return
+      await this.appendArchive(fresh)
+      for (const r of fresh) starts.add(r.startedAt)
+    } catch (error) {
+      console.warn(`[tradewatcher] 棱镜归档写入失败（${String((error as Error)?.message ?? error)}）：${evicted.length} 条 run 未归档`)
+    }
+  }
+
+  /**
+   * 最终版本 upsert：归档没有同 `startedAt` ⇒ 追加；有 ⇒ 覆盖。
+   *
+   * `prismRoutes` 完成闸门/落单后调用 `replaceRun`，这里保证归档里留下的是带
+   * `placement`/`drawdown`/`rejects` 的最终版，而不是 `prismPipeline.saveRun` 时的初始快照。
+   * 未入档也立即写最终版 ⇒ 16:00 复盘（`archivedRuns` + 实时窗口合并去重）看到的一定是最终版。
+   */
+  private async upsertArchivedRun(run: PrismRun): Promise<void> {
+    try {
+      const starts = await this.archivedStarts()
+      if (starts.has(run.startedAt)) {
+        const replaced = await this.replaceArchiveLines([run])
+        if (replaced) return
+      }
+      await this.appendArchive([run])
+      starts.add(run.startedAt)
+    } catch (error) {
+      console.warn(`[tradewatcher] 棱镜归档更新失败（startedAt=${run.startedAt}）：${String((error as Error)?.message ?? error)}`)
+    }
+  }
+
+  /**
+   * 盘后回看：完整归档（可按 day >= since 过滤）。
+   *
+   * - 同一 `startedAt` 只返回一条，以文件中**最后一条**为准（旧格式可能留下「初始行 + 最终行」，最终行后写）；
+   * - 坏行/形状不符的行逐行跳过，并 `console.warn` 报出数量与行号 —— 不静默丢光；
+   * - 文件读不到（非 ENOENT）也留痕，返回空数组而不是假装「没有历史」。
+   */
+  async archivedRuns(sinceDay?: string): Promise<PrismRun[]> {
+    let raw: string
+    try {
+      raw = await readFile(this.archivePath(), 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+        console.warn(`[tradewatcher] 棱镜归档读不到（${this.archivePath()}）：${String((error as Error)?.message ?? error)}`)
+      }
+      return []
+    }
+    const byStart = new Map<number, PrismRun>()
+    const lines = raw.split('\n')
+    let bad = 0
+    const badAt: number[] = []
+    for (let i = 0; i < lines.length; i += 1) {
+      const line = lines[i] ?? ''
+      if (line.trim() === '') continue
+      let parsed: unknown = null
+      try { parsed = JSON.parse(line) as unknown } catch { parsed = null }
+      if (parsed === null || !isRun(parsed)) {
+        bad += 1
+        if (badAt.length < 5) badAt.push(i + 1)
+        continue
+      }
+      if (sinceDay !== undefined && String((parsed as { day?: unknown }).day) < sinceDay) continue
+      const run = normalizeRunOf(parsed)
+      // 去重：后写覆盖前写（同一轮只保留最终版本）
+      byStart.delete(run.startedAt)
+      byStart.set(run.startedAt, run)
+    }
+    if (bad > 0) {
+      console.warn(`[tradewatcher] 棱镜归档有 ${bad} 行不可用（已跳过；行号 ${badAt.join(',')}${bad > badAt.length ? ' …' : ''}），其余 ${byStart.size} 条可读`)
+    }
+    return [...byStart.values()]
+  }
+
+  /** 同一轮（startedAt 相同）替换：盘后 rejects 等后置信息要能落盘；归档按 startedAt upsert 为最终版 */
   async replaceRun(run: PrismRun): Promise<void> {
     run = normalizeRunOf(run)
     const i = this.runsValue.findIndex((r) => r.startedAt === run.startedAt)
@@ -537,6 +692,8 @@ export class PrismStore {
       this.runsValue = [...before, run].slice(-PRISM_RUNS_KEEP)
       await this.archiveRuns(before.slice(0, Math.max(0, before.length + 1 - PRISM_RUNS_KEEP)))
     }
+    // 初始快照可能已被挤出窗口并归档：按 startedAt 用最终版本覆盖，保证归档只有带 placement/drawdown/rejects 的那一版
+    await this.upsertArchivedRun(run)
     await updateJsonLocked(this.pathOf('prism-runs.json'), () => ({ v: 1, runs: this.runsValue })).catch(() => undefined)
   }
 

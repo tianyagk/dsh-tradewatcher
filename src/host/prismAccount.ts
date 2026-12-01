@@ -33,7 +33,9 @@ import type {
   PrismEquityPoint,
   PrismFill,
   PrismOrder,
+  PrismPlanStatus,
   PrismPosition,
+  PrismWatchPlan,
 } from '../shared/prism.ts'
 import { dataHome } from './store.ts'
 import { LockTimeoutError, readJsonForUpdate, updateJsonLocked, withFileLocks } from './lock.ts'
@@ -43,7 +45,7 @@ import type { AutoTFile, AutoTResultRec, AutoTTradeRec } from './prismStore.ts'
 import { withHostBreaker } from './breakerFetch.ts'
 import { writeFileAtomic, writeFileSetAtomic, type AtomicFileSetEntry } from './atomic.ts'
 
-import { PRISM_DEFAULT_CAPITAL } from '../shared/prism.ts'
+import { PRISM_DEFAULT_CAPITAL, PRISM_ORDER_SIZE } from '../shared/prism.ts'
 export const PRISM_INITIAL_CAPITAL = PRISM_DEFAULT_CAPITAL
 export const COMMISSION_RATE = 0.0003
 export const COMMISSION_MIN = 5
@@ -58,6 +60,187 @@ export const TRANSFER_RATE = 0.00001
 export const DEFAULT_MAX_POS_PCT = 95
 
 const money = (n: number): number => Math.round(n * 100) / 100
+
+/* ────────────────────────── 资金单源（v0.267.0） ────────────────────────── */
+
+/**
+ * 累计投入资本的**唯一读取口径**：`account.capital` 是单源，`capitalLimit` 只是兼容别名。
+ * 老账本没有 `capital` ⇒ 用 `capitalLimit` 补齐（不猜、不回填 0）。
+ */
+export function capitalOf(account: Pick<PrismAccount, 'capital' | 'capitalLimit'>): number {
+  return typeof account.capital === 'number' && Number.isFinite(account.capital) ? account.capital : account.capitalLimit
+}
+
+/**
+ * 把账户对齐成「单源 + 别名同值」：`capital = capitalLimit = capitalOf(account)`。
+ * 所有读账户的写路径都必须先过这一步，否则 `capital` 缺失时 `account.capital + delta` 会算出 NaN。
+ */
+export function withCapitalSingleSource(account: PrismAccount): PrismAccount {
+  const capital = capitalOf(account)
+  if (account.capital === capital && account.capitalLimit === capital) return account
+  return { ...account, capital, capitalLimit: capital }
+}
+
+/**
+ * 写回前的资金口径收敛（兼容旧调用）：
+ *   · 旧代码/旧测试只改 `capitalLimit`、不动 `capital` ⇒ 视为「改累计投入资本」（迁移期兼容）；
+ *   · 其余情况一律以 `capital` 为单源，`capitalLimit` 覆盖成同值。
+ * 这样磁盘上不会再出现两个互相矛盾的资金口径。
+ */
+export function reconcileCapitalOnWrite(prev: PrismAccount | null, next: PrismAccount): PrismAccount {
+  const limitChanged = prev !== null && next.capitalLimit !== prev.capitalLimit
+  const capitalChanged = next.capital !== undefined && (prev === null || next.capital !== prev.capital)
+  const capital = limitChanged && !capitalChanged ? next.capitalLimit : capitalOf(next)
+  if (next.capital === capital && next.capitalLimit === capital) return next
+  return { ...next, capital, capitalLimit: capital }
+}
+
+/** 一条外部资金流：来自 `prism-ledger.jsonl` 里 `secid === 'CASH'` 的手工现金流水 */
+export interface CashFlowRow {
+  /** 流水 id（旧行没有 id ⇒ 用内容生成稳定 id，保证重复 reconcile 幂等） */
+  id: string
+  ts: number
+  /** 资金变动额（after.qty − before.qty；正 = 入金） */
+  delta: number
+  /** 是否已应用到 capital/dayStartEquity */
+  applied: boolean
+  note: string
+}
+
+export interface CashFlowPreview {
+  /** 待应用（尚未记录）的合计 */
+  total: number
+  /** 待应用中「今日（北京自然日）」的合计 */
+  today: number
+  /** 待应用条数 */
+  pending: number
+  /** 已应用过的条数 / 合计 */
+  appliedCount: number
+  appliedTotal: number
+  /** 已应用流水 id（写回账户的幂等账） */
+  appliedIds: string[]
+  /** 待应用流水（全量；`rows` 只是回显切片 —— 执行必须用它，否则超过上限的流水会漏校正） */
+  pendingRows: CashFlowRow[]
+  rows: CashFlowRow[]
+  /** 明细里最多回显多少条（超出如实标注） */
+  truncated: boolean
+  /** 全量条数 */
+  allRows: number
+}
+
+/** 从手工流水里挑出 CASH 行（其它 secid 是持仓调整，不是外部资金流） */
+export function cashFlowsOf(
+  entries: ReadonlyArray<{ id?: unknown; secid?: unknown; ts?: unknown; before?: { qty?: unknown } | null; after?: { qty?: unknown } | null; note?: unknown }>,
+): Array<{ id: string; ts: number; delta: number; note: string }> {
+  const out: Array<{ id: string; ts: number; delta: number; note: string }> = []
+  for (const e of entries) {
+    if (e.secid !== 'CASH') continue
+    const before = typeof e.before?.qty === 'number' ? e.before.qty : undefined
+    const after = typeof e.after?.qty === 'number' ? e.after.qty : undefined
+    if (before === undefined || after === undefined) continue
+    const ts = typeof e.ts === 'number' && Number.isFinite(e.ts) ? e.ts : 0
+    const delta = money(after - before)
+    const id = typeof e.id === 'string' && e.id.trim() !== ''
+      ? e.id.trim()
+      // 旧行没有 id：内容指纹当幂等键（同一行永远得到同一个键）
+      : `legacy:${ts}:${before}:${after}`
+    out.push({ id, ts, delta, note: typeof e.note === 'string' ? e.note : '' })
+  }
+  return out.sort((a, b) => a.ts - b.ts)
+}
+
+/**
+ * **只读预览**外部资金流差异：已应用的按 id 排除，重复调用结果恒定（不写任何东西）。
+ * 返回值里的 `total/today` 是「这一次确认会校正的金额」，不是历史全量。
+ */
+export function previewCashFlows(
+  entries: Parameters<typeof cashFlowsOf>[0],
+  appliedIds: readonly string[],
+  day: string,
+  limit = 200,
+): CashFlowPreview {
+  const appliedSet = new Set(appliedIds)
+  const all = cashFlowsOf(entries)
+  const rows: CashFlowRow[] = []
+  const pendingRows: CashFlowRow[] = []
+  let total = 0
+  let today = 0
+  let pending = 0
+  let appliedCount = 0
+  let appliedTotal = 0
+  for (const f of all) {
+    const applied = appliedSet.has(f.id)
+    if (applied) {
+      appliedCount += 1
+      appliedTotal = money(appliedTotal + f.delta)
+    } else {
+      pending += 1
+      total = money(total + f.delta)
+      if (dayOf(f.ts) === day) today = money(today + f.delta)
+    }
+    const row: CashFlowRow = { ...f, applied }
+    rows.push(row)
+    if (!applied) pendingRows.push(row)
+  }
+  return {
+    total,
+    today,
+    pending,
+    appliedCount,
+    appliedTotal,
+    appliedIds: [...appliedSet],
+    pendingRows,
+    rows: rows.slice(-limit),
+    truncated: rows.length > limit,
+    allRows: rows.length,
+  }
+}
+
+export interface CashFlowApplyResult {
+  account: PrismAccount
+  /** 本次真正应用的条数（0 = 重复调用/无待应用，账户原样返回） */
+  applied: number
+  total: number
+  today: number
+}
+
+/**
+ * 应用预览里的**待应用**流水：只改 `capital`/`capitalLimit`/`dayStartEquity` + 幂等账，
+ * 不动 cash（现金已由手工编辑直接落账）/持仓/realized。
+ * 已应用 id 写回账户 ⇒ 重复调用（哪怕账本重读、进程重启）都不会二次校正。
+ */
+export function applyCashFlows(account: PrismAccount, preview: CashFlowPreview, now = Date.now()): CashFlowApplyResult {
+  const pending = preview.pendingRows.filter((r) => !r.applied)
+  if (pending.length === 0) return { account, applied: 0, total: 0, today: 0 }
+  const current = withCapitalSingleSource(account)
+  const total = money(pending.reduce((sum, r) => sum + r.delta, 0))
+  const day = dayOf(now)
+  const today = money(pending.filter((r) => dayOf(r.ts) === day).reduce((sum, r) => sum + r.delta, 0))
+  const capital = money(current.capital as number + total)
+  const appliedIds = [...new Set([...(account.cashFlowApplied ?? []), ...pending.map((r) => r.id)])]
+  return {
+    account: {
+      ...current,
+      capital,
+      // 兼容别名与单源同值（不是第二个资金口径）
+      capitalLimit: capital,
+      dayStartEquity: current.dayStartEquity === null ? null : money(current.dayStartEquity + today),
+      cashFlowApplied: appliedIds.slice(-5_000),
+      cashFlowReconciledAt: now,
+    },
+    applied: pending.length,
+    total,
+    today,
+  }
+}
+
+/** 把已直接落账的现金流水 id 记为「已应用」（现金编辑已同步 capital ⇒ reconcile 不得再算一次） */
+export function markCashFlowsApplied(account: PrismAccount, ids: readonly string[]): PrismAccount {
+  const fresh = ids.filter((id) => id !== '')
+  if (fresh.length === 0) return account
+  const appliedIds = [...new Set([...(account.cashFlowApplied ?? []), ...fresh])]
+  return { ...account, cashFlowApplied: appliedIds.slice(-5_000) }
+}
 
 export interface FeeBreakdown {
   commission: number
@@ -238,6 +421,11 @@ export function fillRejectReasonOf(
     return null
   }
   const position = account.positions.find((p) => p.secid === order.secid)
+  // v0.267.0：先校验「持仓是否够卖」（旧实现只比 available，股数超过持仓会在 applyFill 里抛内部错误）
+  const held = position?.qty ?? 0
+  if (held < order.shares) {
+    return `持仓不足（持有 ${held} 股，需要 ${order.shares} 股）`
+  }
   // 老账本没有 available ⇒ 按 qty 处理（与 clamp 的回落一致，否则合法卖单会被判 T+1 0 股）
   const available = position?.available ?? position?.qty ?? 0
   if (available < order.shares) {
@@ -318,7 +506,8 @@ export function copyAtCost(
   now: number,
 ): { ok: true; account: PrismAccount; log: PrismCopyLog; skipped: string[] } {
   const before = account.positions.map((p) => `${p.secid}×${p.qty}@${p.cost.toFixed(2)}`)
-  let remaining = money(account.capitalLimit)
+  // 资金单源：复制预算只认 `capital`（capitalLimit 是兼容别名，不是第二个口径）
+  let remaining = money(capitalOf(account))
   const positions: PrismPosition[] = []
   const skipped: string[] = []
   for (const r of rows) {
@@ -461,7 +650,7 @@ export function equityPointOf(
   return {
     day,
     equity,
-    capital: account.capital ?? account.capitalLimit,
+    capital: capitalOf(account),
     benchmarkClose,
     cash: account.cash,
     positionsValue,
@@ -1014,8 +1203,10 @@ export class PrismTradingStore {
   async saveAccount(account: PrismAccount, opts: { explicitReset?: boolean } = {}): Promise<void> {
     const file = this.pathOf('prism-account.json')
     this.assertWritable('写回棱镜账户')
+    // 资金单源收敛：旧调用只改 capitalLimit 时视为改资本（见 reconcileCapitalOnWrite）
+    const next = reconcileCapitalOnWrite(this.accountValue, account)
     const oldHasData = this.accountValue.positions.length > 0 || this.fillsValue.length > 0
-    if (opts.explicitReset !== true && oldHasData && account.positions.length === 0 && this.fillsValue.length === 0) {
+    if (opts.explicitReset !== true && oldHasData && next.positions.length === 0 && this.fillsValue.length === 0) {
       console.warn('[tradewatcher] accountWriteGuard：拒绝把已有持仓/成交流水的账户写成空账户（如确需重置请显式 reset）')
       throw new Error('accountWriteGuard：拒绝把已有数据的账户写成空账户')
     }
@@ -1023,12 +1214,12 @@ export class PrismTradingStore {
       await updateJsonLocked(file, (disk) => {
         this.assertWritable('写回棱镜账户')
         if (disk !== null && !isRecord(disk)) throw new Error(`prism-account.json 非预期结构：顶层不是对象`)
-        return { v: 1, account }
+        return { v: 1, account: next }
       })
     } catch (error) {
       this.rethrowWriteFailure(file, error, '写回棱镜账户')
     }
-    this.accountValue = account
+    this.accountValue = next
   }
 
   /**
@@ -1114,8 +1305,10 @@ export class PrismTradingStore {
   async saveAll(next: PrismLedgerSnapshot, opts: SaveAllOptions = {}): Promise<void> {
     this.assertWritable('一次写回棱镜三账本')
     const equity = next.equity ?? this.equityValue
+    // 资金单源收敛：写盘前把 capital/capitalLimit 收敛成同值（旧调用只改 capitalLimit 时按改资本处理）
+    const account = reconcileCapitalOnWrite(this.accountValue, next.account)
     const entries: AtomicFileSetEntry[] = [
-      { target: this.pathOf('prism-account.json'), text: JSON.stringify({ v: 1, account: next.account }, null, 1) },
+      { target: this.pathOf('prism-account.json'), text: JSON.stringify({ v: 1, account }, null, 1) },
       { target: this.pathOf('prism-orders.json'), text: JSON.stringify({ v: 1, orders: next.orders, fills: next.fills }, null, 1) },
       { target: this.pathOf('prism-equity.json'), text: JSON.stringify({ v: 1, points: equity }, null, 1) },
     ]
@@ -1185,7 +1378,7 @@ export class PrismTradingStore {
       },
       { note: 'prism-ledger-saveAll' },
     )
-    this.accountValue = next.account
+    this.accountValue = account
     this.ordersValue = next.orders
     this.fillsValue = next.fills
     this.equityValue = equity
@@ -1325,10 +1518,16 @@ export class PrismTradingStore {
 
 function normalizeAccount(raw: Record<string, unknown>): PrismAccount {
   const positions = Array.isArray(raw['positions']) ? raw['positions'] : []
+  // 资金单源：`capital` 是唯一累计投入资本；旧账本只有 capitalLimit ⇒ 用它补齐，两者写回同值
+  const capital = typeof raw['capital'] === 'number' && Number.isFinite(raw['capital'])
+    ? raw['capital']
+    : typeof raw['capitalLimit'] === 'number' && Number.isFinite(raw['capitalLimit'])
+      ? raw['capitalLimit']
+      : PRISM_INITIAL_CAPITAL
   return {
     day: typeof raw['day'] === 'string' ? raw['day'] : '',
-    capital: typeof raw['capital'] === 'number' ? raw['capital'] : typeof raw['capitalLimit'] === 'number' ? raw['capitalLimit'] : PRISM_INITIAL_CAPITAL,
-    capitalLimit: typeof raw['capitalLimit'] === 'number' ? raw['capitalLimit'] : typeof raw['capital'] === 'number' ? raw['capital'] : PRISM_INITIAL_CAPITAL,
+    capital,
+    capitalLimit: capital,
     cash: typeof raw['cash'] === 'number' ? raw['cash'] : PRISM_INITIAL_CAPITAL,
     realized: typeof raw['realized'] === 'number' ? raw['realized'] : 0,
     dayStartEquity: typeof raw['dayStartEquity'] === 'number' ? raw['dayStartEquity'] : null,
@@ -1336,6 +1535,11 @@ function normalizeAccount(raw: Record<string, unknown>): PrismAccount {
     copiedAt: typeof raw['copiedAt'] === 'number' ? raw['copiedAt'] : null,
     copyLogs: Array.isArray(raw['copyLogs']) ? (raw['copyLogs'] as PrismCopyLog[]) : [],
     ...(Array.isArray(raw['feeCorrections']) ? { feeCorrections: raw['feeCorrections'] as PrismFeeCorrection[] } : {}),
+    ...(Array.isArray(raw['cashFlowApplied'])
+      ? { cashFlowApplied: (raw['cashFlowApplied'] as unknown[]).filter((x): x is string => typeof x === 'string') }
+      : {}),
+    ...(typeof raw['cashFlowReconciledAt'] === 'number' ? { cashFlowReconciledAt: raw['cashFlowReconciledAt'] } : {}),
+    ...(typeof raw['buyFreezeReason'] === 'string' && raw['buyFreezeReason'] !== '' ? { buyFreezeReason: raw['buyFreezeReason'] } : {}),
   }
 }
 
@@ -1434,12 +1638,25 @@ export interface QuoteLite {
   prev: number | null
 }
 
+/**
+ * 条件单撮合前的账户级闸门（与落单同一口径；缺省 ⇒ 该维度不启用，不新建旁路也不放宽既有闸门）。
+ * 只作用于带 `planId` 的条件单：普通挂单的既有行为不变（它们已在落单时过同一批闸门）。
+ */
+export interface TradingGates {
+  /** 回撤闸门冻结新买单的原因（null = 未冻结）；不给 ⇒ 回落账户上持久化的 `buyFreezeReason` */
+  buyFreezeReason?: string | null
+  /** 候选池白名单：返回池外原因（null = 在池内）；不给 ⇒ 不查（落单时已查） */
+  poolReasonOf?: (secid: string) => string | null
+}
+
 export interface TradingDeps {
   now?: () => number
   quotes: (secids: string[]) => Promise<Record<string, QuoteLite>>
   bars: (secid: string, day: string) => Promise<BarsResult>
   /** 参与率上限（默认 10%）；成交股数 ≤ volume × participationRate */
   participationRate?: number
+  /** v0.267.0：条件单撮合前闸门（回撤冻结 / 候选池）；缺省 ⇒ 只用账户里持久化的冻结标记 */
+  gates?: TradingGates
 }
 
 const idOf = (order: { secid: string; side: string; price: number; shares: number; decidedAt: number }): string =>
@@ -1741,6 +1958,203 @@ export function clampDecision(decision: PrismDecision, ctx: ClampContext): Clamp
   return { decision: { ...decision, orders, rejects: [...decision.rejects, ...rejected], clampEvents: events, clampSkipped: skipped }, events, rejected, skipped }
 }
 
+/* ────────────────────────── 条件单生命周期（v0.267.0） ────────────────────────── */
+
+/**
+ * 条件计划落到限价单后的**身份与闸门**。
+ *
+ * 口径（用户裁决）：
+ *   · `planId` = 同一「标的 + 方向」只保留一条活动计划；改条件 ⇒ `planVersion + 1` 并替换旧挂单；
+ *   · `expireAt` 由 `watchPlans.expireAt`（`YYYY-MM-DD`）换算成当日 15:00（北京）的 epoch ms，
+ *     原日期保留在 `planExpireDay`；到期判 `expired`（不是无声 pending）；
+ *   · 价格证伪沿用落单偏离闸的 3% 口径（不新造阈值）：市价已越过触发价 3% ⇒ 限价成交会明显劣于市价，
+ *     计划前提不成立 ⇒ 判 `invalidated` 而不是照旧成交。
+ */
+export const PLAN_PRICE_FALSIFY_PCT = 3
+/** 撮合数据过期的容忍上限（同一交易日内，最新 bar 超过它就不撮合） */
+export const PLAN_BAR_STALE_MS = 6 * 3_600_000
+
+/** 计划 id：同一标的 + 方向稳定（跨轮可去重、可升版） */
+export function watchPlanIdOf(plan: { secid: string; side: 'buy' | 'sell' }): string {
+  return `wp-${plan.secid}-${plan.side}`
+}
+
+/**
+ * 到期日 → 截止时刻（当日 15:00 北京收盘）。非法/空 ⇒ null（由调用方按「当日有效」处理）。
+ * 纯字符串拼接 + 固定 +08:00，结果与运行进程的 TZ 无关。
+ */
+export function planExpireAtOf(expireDay: string | null | undefined): number | null {
+  if (typeof expireDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(expireDay.trim())) return null
+  const t = Date.parse(`${expireDay.trim()}T15:00:00+08:00`)
+  return Number.isFinite(t) ? t : null
+}
+
+/** 从模型失效文案里解析可执行价格阈值；解析不出 ⇒ null（只回显原文，不冒充执行） */
+export function parsePlanInvalidOf(text: string | null | undefined): { price: number; direction: 'below' | 'above' } | null {
+  if (typeof text !== 'string') return null
+  const below = text.match(/(?:跌破|低于|下破|跌穿)\s*([0-9]+(?:\.[0-9]+)?)/)
+  if (below !== null) {
+    const price = Number(below[1])
+    return Number.isFinite(price) && price > 0 ? { price, direction: 'below' } : null
+  }
+  const above = text.match(/(?:涨破|高于|上破|站上)\s*([0-9]+(?:\.[0-9]+)?)/)
+  if (above !== null) {
+    const price = Number(above[1])
+    return Number.isFinite(price) && price > 0 ? { price, direction: 'above' } : null
+  }
+  return null
+}
+
+/** 条件单是否已过期（无 expireAt ⇒ 不过期，由日终规则处理） *//** 条件单是否已过期（无 expireAt ⇒ 不过期，由日终规则处理） */
+export function planExpiredAt(order: Pick<PrismOrder, 'expireAt'>, now: number): boolean {
+  return typeof order.expireAt === 'number' && Number.isFinite(order.expireAt) && now >= order.expireAt
+}
+
+/**
+ * 价格证伪（只对条件单）：市价已越过触发价 3% ⇒ 限价成交会明显劣于市价，计划前提失效。
+ * 缺现价 ⇒ 不判（返回 null，由既有「未取到行情」闸处理；不拿 0/成本顶现价）。
+ */
+export function priceFalsifiedOf(order: Pick<PrismOrder, 'planId' | 'side' | 'price'>, market: number | null | undefined): string | null {
+  if (typeof order.planId !== 'string') return null
+  if (typeof market !== 'number' || !Number.isFinite(market) || !(market > 0)) return null
+  if (!(order.price > 0)) return null
+  const gapPct = order.side === 'buy'
+    ? (order.price - market) / order.price * 100
+    : (market - order.price) / order.price * 100
+  if (gapPct > PLAN_PRICE_FALSIFY_PCT + 1e-9) {
+    return `价格证伪：现价 ${market.toFixed(3)} 已${order.side === 'buy' ? '低于' : '高于'}触发价 ${order.price} 达 ${gapPct.toFixed(1)}%（限价成交将明显劣于市价，条件不成立）`
+  }
+  return null
+}
+
+/** 撮合数据过期：不是当日 bar，或最近 bar 距 now 超过容忍上限 ⇒ 本轮不撮合（非终态） */
+export function staleBarReasonOf(
+  bars: readonly MinuteBar[],
+  day: string,
+  now: number,
+  maxAgeMs = PLAN_BAR_STALE_MS,
+): string | null {
+  const last = bars.reduce<MinuteBar | null>((acc, b) => (acc === null || b.t > acc.t ? b : acc), null)
+  if (last === null) return null
+  const barDay = dayOf(last.t)
+  if (barDay !== day) return `撮合数据过期：最新 bar 属于 ${barDay}，不是当日（${day}）`
+  const age = now - last.t
+  if (age > maxAgeMs) return `撮合数据过期：最新 bar 距现在 ${(age / 3_600_000).toFixed(1)} 小时（上限 ${maxAgeMs / 3_600_000} 小时）`
+  return null
+}
+
+/**
+ * 费用闸（与落单 `applyFeeGate` 同口径，作用在**剩余未成交**上）：
+ * 成交额 < 1 万元或单边费用 > 0.2% ⇒ 不经济；卖出清仓豁免。
+ */
+export function feeBlockOf(
+  order: Pick<PrismOrder, 'side' | 'shares' | 'filledShares' | 'secid'>,
+  price: number,
+  account: PrismAccount,
+  stampExempt = false,
+): string | null {
+  const remaining = Math.max(0, order.shares - (order.filledShares ?? 0))
+  if (remaining <= 0) return null
+  const notional = price * remaining
+  const pos = account.positions.find((p) => p.secid === order.secid)
+  const cleanup = order.side === 'sell' && pos !== undefined && pos.qty > 0 && (pos.qty < 100 || remaining >= pos.qty)
+  if (cleanup) return null
+  const fee = feesOf(order.side, price, remaining, 0, 0, stampExempt).total
+  if (notional < PRISM_ORDER_SIZE.minYuan || fee > notional * 0.002) {
+    return `费用不经济：成交额 ${Math.round(notional)} 元，单边费用 ${fee.toFixed(2)} 元（要求 ≥${PRISM_ORDER_SIZE.minYuan} 元且费用 ≤0.2%）`
+  }
+  return null
+}
+
+export interface PlanGateContext {
+  now: number
+  /** 当前价；缺 ⇒ 不做价格证伪（交给既有行情闸） */
+  market?: number | null
+  /** 回撤闸门冻结新买单的原因（null/缺省 = 未冻结） */
+  buyFreezeReason?: string | null
+  /** 候选池：返回池外原因；null/缺省 = 在池内（不启用该闸） */
+  poolReasonOf?: (secid: string) => string | null
+}
+
+export type PlanGateVerdict =
+  | { kind: 'ok' }
+  | { kind: 'block'; status: 'cancelled' | 'rejected'; planStatus: PrismPlanStatus; cancelCode?: string; reason: string }
+  | { kind: 'skip'; code: string; reason: string }
+
+/**
+ * 条件单撮合前的计划闸门（到期 / 回撤冻结 / 候选池 / 价格证伪）。
+ * 非条件单（无 `planId`）返回 ok —— 不改变既有挂单行为，也不新建旁路。
+ */
+export function planGateOf(order: PrismOrder, ctx: PlanGateContext): PlanGateVerdict {
+  if (typeof order.planId !== 'string') return { kind: 'ok' }
+  if (planExpiredAt(order, ctx.now)) {
+    return {
+      kind: 'block', status: 'cancelled', planStatus: 'expired', cancelCode: 'expired',
+      reason: `条件单到期（${order.planExpireDay ?? '未记到期日'} 收盘），未成交部分作废`,
+    }
+  }
+  if (typeof order.planInvalidPrice === 'number' && order.planInvalidPrice > 0 && typeof ctx.market === 'number' && Number.isFinite(ctx.market)) {
+    const invalid = order.planInvalidDirection === 'above' ? ctx.market > order.planInvalidPrice : ctx.market < order.planInvalidPrice
+    if (invalid) {
+      return { kind: 'block', status: 'cancelled', planStatus: 'invalidated', cancelCode: 'invalidated', reason: `失效条件触发：现价 ${ctx.market.toFixed(3)} ${order.planInvalidDirection === 'above' ? '高于' : '低于'} ${order.planInvalidPrice}` }
+    }
+  }
+  const freeze = ctx.buyFreezeReason ?? null
+  if (order.side === 'buy' && freeze !== null && freeze !== '') {
+    return { kind: 'block', status: 'cancelled', planStatus: 'cancelled', cancelCode: 'gate-triggered', reason: `回撤闸门冻结新买单：${freeze}` }
+  }
+  const pool = ctx.poolReasonOf?.(order.secid) ?? null
+  if (pool !== null && pool !== '') {
+    return { kind: 'block', status: 'cancelled', planStatus: 'cancelled', cancelCode: 'gate-triggered', reason: pool }
+  }
+  const falsified = priceFalsifiedOf(order, ctx.market)
+  if (falsified !== null) {
+    return { kind: 'block', status: 'cancelled', planStatus: 'invalidated', cancelCode: 'invalidated', reason: falsified }
+  }
+  return { kind: 'ok' }
+}
+
+/** 委托 → 计划生命周期状态（只读派生；过期/失效/替换按 `cancelCode` 区分） */
+export function planStatusOfOrder(order: PrismOrder): PrismPlanStatus | null {
+  if (typeof order.planId !== 'string') return null
+  // 终态先按委托本身派生：手工撤单/copy-reset 可能没写 planStatus，不能继续显示 pending
+  if (order.status === 'filled') return 'filled'
+  if (order.status === 'rejected') return 'rejected'
+  if (order.status === 'cancelled') {
+    if (order.cancelCode === 'expired') return 'expired'
+    if (order.cancelCode === 'invalidated') return 'invalidated'
+    if (order.cancelCode === 'replaced') return 'replaced'
+    return 'cancelled'
+  }
+  if (order.planStatus !== undefined && order.planStatus !== 'pending') return order.planStatus
+  return 'pending'
+}
+
+/** 从委托账本派生条件计划视图（供下一轮提示词 / 界面；新→旧，最多 `limit` 条） */
+export function watchPlansOfOrders(orders: readonly PrismOrder[], limit = 40): PrismWatchPlan[] {
+  return orders
+    .filter((o) => typeof o.planId === 'string')
+    .slice()
+    .sort((a, b) => b.decidedAt - a.decidedAt)
+    .slice(0, Math.max(0, limit))
+    .map((o) => ({
+      planId: o.planId as string,
+      version: o.planVersion ?? 1,
+      secid: o.secid,
+      name: o.name,
+      side: o.side,
+      triggerPrice: o.price,
+      shares: o.shares,
+      expireAt: o.planExpireDay ?? null,
+      invalidIf: o.planInvalidIf ?? null,
+      reason: o.reason,
+      status: planStatusOfOrder(o) ?? 'pending',
+      statusReason: o.cancelReason ?? o.rejectReason ?? o.skipReason ?? null,
+      orderId: o.id,
+      updatedAt: o.filledAt ?? o.cancelledAt ?? o.decidedAt,
+    }))
+}
+
 /** 按当日决策落挂单：先撤销指定单，再逐笔做静态约束（拒绝也留痕） */
 export interface PlaceDecisionResult {
   orders: PrismOrder[]
@@ -1753,18 +2167,27 @@ export interface PlaceDecisionResult {
   }
 }
 
+export interface PlaceDecisionOptions {
+  /**
+   * 回撤闸门冻结新买单的原因（由研判轮次算出的既有闸门口径，持久化到账户）。
+   * 撮合前 `matchTick` 会再查一次 —— 闸门触发后，先前挂出的买单也不会成交。
+   */
+  buyFreezeReason?: string | null
+}
+
 export async function placeDecision(
   store: PrismTradingStore,
   decision: PrismDecision,
   now: number,
   quotes: Record<string, QuoteLite>,
+  opts: PlaceDecisionOptions = {},
 ): Promise<PlaceDecisionResult> {
   // 单飞 + fail-closed：读盘最新 → 改内存 → 一次写三账本；degraded 时在第一次 assert 就拒绝。
   return store.runExclusive(async () => {
     store.assertWritable('落单')
     await store.reloadForWrite()
     store.assertWritable('落单')
-    return placeDecisionLocked(store, decision, now, quotes)
+    return placeDecisionLocked(store, decision, now, quotes, opts)
   })
 }
 
@@ -1773,9 +2196,14 @@ async function placeDecisionLocked(
   decision: PrismDecision,
   now: number,
   quotes: Record<string, QuoteLite>,
+  opts: PlaceDecisionOptions = {},
 ): Promise<PlaceDecisionResult> {
   const day = dayOf(now)
-  let account = rollDay(store.account(), day, store.equity().at(-1)?.equity ?? null)
+  let account = rollDay(withCapitalSingleSource(store.account()), day, store.equity().at(-1)?.equity ?? null)
+  // 回撤冻结状态随账户持久化：撮合前（matchTick）也认它，不依赖进程内状态
+  if (opts.buyFreezeReason !== undefined) {
+    account = { ...account, ...(opts.buyFreezeReason === null ? { buyFreezeReason: null } : { buyFreezeReason: opts.buyFreezeReason }) }
+  }
   const orders = store.orders().map((o) => ({ ...o }))
   for (const id of decision.cancel) {
     const o = orders.find((x) => x.id === id && x.status === 'pending')
@@ -1783,6 +2211,7 @@ async function placeDecisionLocked(
       o.status = 'cancelled'
       o.cancelledAt = now
       o.cancelReason = '后续研判撤销'; o.cancelCode = 'model-cancel'
+      if (typeof o.planId === 'string') o.planStatus = 'cancelled'
     }
   }
   const out: PrismOrder[] = []
@@ -1794,6 +2223,11 @@ async function placeDecisionLocked(
     const q = quotes[d.secid]
     const position = account.positions.find((p) => p.secid === d.secid)
     const limits = limitsOf(d.secid, q?.name ?? d.secid, q?.prev ?? null)
+    // 条件计划身份：planId 由「标的+方向」决定，版本在落单时按已有委托递增（改条件 = 新版本）
+    const isPlan = typeof d.planId === 'string' && d.planId !== ''
+    const planId = isPlan ? (d.planId as string) : undefined
+    const planExpireAt = typeof d.expireAt === 'number' && Number.isFinite(d.expireAt) ? d.expireAt : undefined
+    const planExpireDay = d.planExpireDay ?? null
     const order: PrismOrder = {
       id: idOf({ ...d, decidedAt: now }),
       secid: d.secid,
@@ -1807,6 +2241,49 @@ async function placeDecisionLocked(
       status: 'pending',
       // v0.202.0：引擎落库的委托一律记为自动；人工单不会走这条路径
       origin: 'auto',
+      ...(planId === undefined
+        ? {}
+        : {
+            planId,
+            planVersion: 1,
+            ...(planExpireAt === undefined ? {} : { expireAt: planExpireAt }),
+            ...(planExpireDay === null ? {} : { planExpireDay }),
+            planInvalidIf: d.planInvalidIf ?? null,
+            ...(typeof d.planInvalidPrice === 'number' ? { planInvalidPrice: d.planInvalidPrice } : {}),
+            ...(d.planInvalidDirection === 'below' || d.planInvalidDirection === 'above' ? { planInvalidDirection: d.planInvalidDirection } : {}),
+            planStatus: 'pending' as PrismPlanStatus,
+          }),
+    }
+    if (planId !== undefined) {
+      const priorPlans = orders.filter((o) => o.planId === planId)
+      /**
+       * 同计划同价同量去重（v0.267.0）：模型每轮重发同一条条件单时不得叠加挂单。
+       * 判据 = planId + 价格 + 股数，且已有那条仍 pending。
+       */
+      const dup = orders.find((o) => {
+        if (o.status !== 'pending' || o.planId !== planId || o.price !== d.price || o.shares !== d.shares) return false
+        // 到期日/失效条件也算条件本体：只改其中一项必须升版替换，不能被“同价同量”误判重复
+        return (o.planExpireDay ?? null) === (d.planExpireDay ?? null)
+          && (o.expireAt ?? null) === (planExpireAt ?? null)
+          && (o.planInvalidIf ?? null) === (d.planInvalidIf ?? null)
+          && (o.planInvalidPrice ?? null) === (d.planInvalidPrice ?? null)
+          && (o.planInvalidDirection ?? null) === (d.planInvalidDirection ?? null)
+      })
+      if (dup !== undefined) {
+        skippedReasons.push({ secid: d.secid, reason: `条件单重复（${planId} 同价同量已有待成交挂单 ${dup.id}）` })
+        continue
+      }
+      // 条件变了：旧版本挂单被替换（不是留在场上与新版本并存）
+      const nextVersion = priorPlans.length === 0 ? 1 : Math.max(...priorPlans.map((o) => o.planVersion ?? 1)) + 1
+      order.planVersion = nextVersion
+      for (const old of orders) {
+        if (old.status !== 'pending' || old.planId !== planId) continue
+        old.status = 'cancelled'
+        old.cancelledAt = now
+        old.cancelReason = `条件单被新版本 v${nextVersion} 替换（${d.price}@${d.shares}）`
+        old.cancelCode = 'replaced'
+        old.planStatus = 'replaced'
+      }
     }
     if (orders.some((o) => o.id === order.id || (o.status === 'pending' && o.secid === d.secid && o.side === d.side && o.price === d.price && o.shares === d.shares))) {
       skippedReasons.push({ secid: d.secid, reason: '重复决策（同一挂单已存在）' })
@@ -1816,6 +2293,7 @@ async function placeDecisionLocked(
       const reason = `盘后不下单（${hhmm}，A股 15:00 收盘）`
       order.status = 'rejected'
       order.rejectReason = reason
+      if (planId !== undefined) order.planStatus = 'rejected'
       orders.push(order)
       out.push(order)
       rejects.push({ secid: d.secid, side: d.side, price: d.price, shares: d.shares, reason })
@@ -1832,6 +2310,7 @@ async function placeDecisionLocked(
     if (reason !== null) {
       order.status = 'rejected'
       order.rejectReason = reason
+      if (planId !== undefined) order.planStatus = 'rejected'
     }
     orders.push(order)
     out.push(order)
@@ -1852,13 +2331,13 @@ async function placeDecisionLocked(
 /** 从 orders.json 的已成交单重建 fills 与现金（只读推断；不写盘，标注「重建」） */
 export interface RebuiltLedger {
   fills: PrismFill[]
-  /** 以当前 capitalLimit 为起点的推算现金（未含历史入金/未知成交） */
+  /** 以当前累计投入资本（`capital`）为起点的推算现金（未含历史入金/未知成交） */
   cash: number
   note: string
 }
 
 export function rebuildFromOrders(account: PrismAccount, orders: readonly PrismOrder[]): RebuiltLedger {
-  let cash = account.capitalLimit
+  let cash = capitalOf(account)
   const fills: PrismFill[] = []
   for (const o of orders) {
     if (o.status !== 'filled') continue
@@ -1903,24 +2382,68 @@ async function matchTickLocked(
   const now = (deps.now ?? Date.now)()
   const day = dayOf(now)
   const rate = deps.participationRate ?? 0.1
-  let account = rollDay(store.account(), day, store.equity().at(-1)?.equity ?? null)
+  let account = rollDay(withCapitalSingleSource(store.account()), day, store.equity().at(-1)?.equity ?? null)
   const orders = store.orders().map((o) => ({ ...o }))
   const fills = store.fills().slice()
+  // 回撤冻结：本轮闸门（路由传入）优先，其次账户上持久化的上一轮结论
+  const buyFreezeReason = deps.gates !== undefined && Object.prototype.hasOwnProperty.call(deps.gates, 'buyFreezeReason')
+    ? (deps.gates.buyFreezeReason ?? null)
+    : (account.buyFreezeReason ?? null)
+  const poolReasonOf = deps.gates?.poolReasonOf
   let filled = 0
   let rejected = 0
   const skipped: Array<{ id: string; code: string; reason: string }> = []
   for (const order of orders) {
     if (order.status !== 'pending') continue
+    const isPlan = typeof order.planId === 'string'
     if (order.day !== day) {
-      order.status = 'cancelled'
-      order.cancelledAt = now
-      order.cancelReason = '当日未成交，次日失效'; order.cancelCode = 'expired'
-      continue
+      /**
+       * 条件单（v0.267.0）：到期日未到 ⇒ 跨日传承，不按普通挂单「次日失效」静默杀掉；
+       * 到期/无到期日 ⇒ 明确判 `expired` + 原因（UI 不再显示待成交）。
+       */
+      if (isPlan && !planExpiredAt(order, now)) {
+        order.day = day
+        order.skipCode = 'plan-rolled'
+        order.skipReason = `条件单跨日传承（到期 ${order.planExpireDay ?? '未记到期日'}），仍在场`
+        skipped.push({ id: order.id, code: order.skipCode, reason: order.skipReason })
+      } else {
+        order.status = 'cancelled'
+        order.cancelledAt = now
+        if (isPlan) {
+          order.cancelReason = `条件单到期（${order.planExpireDay ?? '未记到期日'}），未成交部分作废`
+          order.cancelCode = 'expired'
+          order.planStatus = 'expired'
+        } else {
+          order.cancelReason = '当日未成交，次日失效'
+          order.cancelCode = 'expired'
+        }
+        continue
+      }
     }
     const quoteMap = await deps.quotes([order.secid])
     const q = quoteMap[order.secid]
     const position = account.positions.find((p) => p.secid === order.secid)
     const limits = limitsOf(order.secid, order.name, q?.prev ?? null)
+    // ── 条件单计划闸门（到期 / 回撤冻结 / 候选池 / 价格证伪）：终态必须落状态 + 原因
+    const gate = planGateOf(order, {
+      now,
+      market: q?.price ?? null,
+      buyFreezeReason,
+      ...(poolReasonOf === undefined ? {} : { poolReasonOf }),
+    })
+    if (gate.kind === 'block') {
+      order.status = gate.status
+      order.planStatus = gate.planStatus
+      if (gate.status === 'cancelled') {
+        order.cancelledAt = now
+        order.cancelReason = gate.reason
+        if (gate.cancelCode !== undefined) order.cancelCode = gate.cancelCode
+      } else {
+        order.rejectReason = gate.reason
+      }
+      rejected += 1
+      continue
+    }
     const reason = q === undefined
       ? '未取到行情（停牌/代码无效）'
       : rejectReasonOf(order, {
@@ -1932,6 +2455,7 @@ async function matchTickLocked(
     if (reason !== null) {
       order.status = 'rejected'
       order.rejectReason = reason
+      if (isPlan) order.planStatus = 'rejected'
       rejected += 1
       continue
     }
@@ -1946,6 +2470,14 @@ async function matchTickLocked(
     if (barsResult.source === 'trend') {
       order.skipCode = 'trend-no-1min'
       order.skipReason = '仅分时源（无 1 分钟成交量），本轮不成交并保持 pending'
+      skipped.push({ id: order.id, code: order.skipCode, reason: order.skipReason })
+      continue
+    }
+    // v0.267.0：撮合数据过期（非当日 bar / 过旧）⇒ 本轮不撮合（非终态）
+    const stale = staleBarReasonOf(barsResult.bars, day, now)
+    if (stale !== null) {
+      order.skipCode = 'data-stale'
+      order.skipReason = stale
       skipped.push({ id: order.id, code: order.skipCode, reason: order.skipReason })
       continue
     }
@@ -1982,10 +2514,22 @@ async function matchTickLocked(
       continue
     }
     const checkOrder = { ...order, shares: take }
+    // v0.267.0：条件单费用闸（与落单 applyFeeGate 同口径，作用在剩余未成交上）
+    if (isPlan) {
+      const feeBlock = feeBlockOf(order, hit.price, account, /ETF/i.test(order.name))
+      if (feeBlock !== null) {
+        order.status = 'rejected'
+        order.rejectReason = feeBlock
+        order.planStatus = 'rejected'
+        rejected += 1
+        continue
+      }
+    }
     const blocked = fillRejectReasonOf(account, checkOrder, hit.price)
     if (blocked !== null) {
       order.status = 'rejected'
       order.rejectReason = blocked
+      if (isPlan) order.planStatus = 'rejected'
       rejected += 1
       continue
     }
@@ -2022,6 +2566,7 @@ async function matchTickLocked(
       order.source = '1min'
       order.skipCode = undefined
       order.skipReason = undefined
+      if (isPlan) order.planStatus = 'filled'
     } else {
       order.status = 'pending'
       order.skipCode = 'partial'

@@ -23,7 +23,12 @@ export interface PrismSettings {
    * 手动补跑不写本字段（手动不占用自动节奏）；旧文件缺字段 ⇒ 视为从未自动跑过。
    */
   lastAutoAt?: number
-  /** 模拟盘资金上限（持久化；入金 = 上限与现金同步 +delta） */
+  /**
+   * 模拟盘资金上限（**兼容展示字段**，持久化）。
+   *
+   * 唯一累计投入资本是 `PrismAccount.capital`（单源，见 `PrismAccount` 文档）；
+   * 本字段只在「改资金」时随账户同步写一份，**任何读取路径都不得用它覆盖账户真实值**。
+   */
   capital?: number
   /** 成交参与率上限（默认 0.10；成交股数 ≤ volume × 该值） */
   participationRate?: number
@@ -263,7 +268,7 @@ export interface PrismOrder {
   shares: number
   reason: string
   decidedAt: number
-  /** 挂单所属交易日（`YYYY-MM-DD`）；跨日自动失效 */
+  /** 挂单所属交易日（`YYYY-MM-DD`）；普通挂单跨日自动失效，条件单按 `expireAt` 传承 */
   day: string
   status: 'pending' | 'filled' | 'cancelled' | 'rejected'
   /** 最近处理的 bar 时间；同一 bar 不重复下单，下一根 bar 才推进 */
@@ -273,7 +278,11 @@ export interface PrismOrder {
   tPlanId?: string
   pairId?: string
   leg?: 'open' | 'close'
-  /** 自动做T 截止时刻（epoch ms）：到点撤单 */
+  /**
+   * 截止时刻（epoch ms）：autoT 到点撤单；条件计划（`planId`）到点判 `expired`。
+   * 由 `watchPlans.expireAt`（`YYYY-MM-DD`）换算成当日 15:00（北京）；无显式到期日 ⇒ 取落单当日 15:00。
+   * 显式日期原样保留在 `planExpireDay`。
+   */
   expireAt?: number
   /** 已成交股数（部分成交时 < shares；status 仍 pending，余量排队） */
   filledShares?: number
@@ -294,7 +303,24 @@ export interface PrismOrder {
   cancelCode?: string
   /** 人工错价订正留痕：每次订正一条，不覆盖历史 */
   corrections?: Array<{ at: number; oldPrice: number; newPrice: number; delta: number; basis: string }>
+  /* ── v0.267.0：条件计划（watchPlans 直落的限价单）生命周期 ── */
+  /** 条件计划 id（同一标的+方向只保留一条活动计划；跨轮稳定 ⇒ 可去重/可升版） */
+  planId?: string
+  /** 计划版本：同一 planId 每次改条件 +1；旧版本挂单被 `replaced` 撤掉 */
+  planVersion?: number
+  /** 计划到期日原样（`YYYY-MM-DD`）；`expireAt` 是它换算出的截止时刻 */
+  planExpireDay?: string
+  /** 计划失效条件（模型原文，只回显与留痕；引擎闸门见 `planGateOf`） */
+  planInvalidIf?: string | null
+  /** 从失效条件解析出的价格阈值（可执行部分；无法解析则只回显原文） */
+  planInvalidPrice?: number
+  planInvalidDirection?: 'below' | 'above'
+  /** 计划生命周期状态（与 `status`/`cancelCode` 同步维护，过期/失效不再无声） */
+  planStatus?: PrismPlanStatus
 }
+
+/** 条件计划生命周期状态（落单后由引擎维护；终态必须带原因） */
+export type PrismPlanStatus = 'pending' | 'filled' | 'expired' | 'invalidated' | 'replaced' | 'cancelled' | 'rejected'
 
 export interface PrismEquityPoint {
   day: string
@@ -336,8 +362,14 @@ export interface PrismFeeCorrection {
 export interface PrismAccount {
   /** 当前账本所属交易日（T+1/挂单当日有效的基准） */
   day: string
-  /** 与 settings.capital 同值的对外别名（capitalLimit 为历史字段） */
+  /**
+   * **唯一累计投入资本**（单源）：初始 150 万，入金/出金/成本修正都只改这里；
+   * 净值恒等式 `equity = capital + realized + unrealized` 与调整后收益都以它为准。
+   *
+   * 旧账本缺字段 ⇒ 读取时用 `capitalLimit` 补齐（`normalizeAccount`），写回时两者同值。
+   */
   capital?: number
+  /** **兼容展示别名**：永远与 `capital` 同值（旧字段名；不是独立的第二个资金口径） */
   capitalLimit: number
   cash: number
   realized: number
@@ -349,6 +381,15 @@ export interface PrismAccount {
   copyLogs: PrismCopyLog[]
   /** 历史费用订正（幂等；原始 fills 不动） */
   feeCorrections?: PrismFeeCorrection[]
+  /** v0.267.0：已应用到 capital/dayStartEquity 的 CASH 流水 id（幂等账；重复 reconcile 不再二次校正） */
+  cashFlowApplied?: string[]
+  /** 最近一次资金流水对账时刻（epoch ms；只作留痕） */
+  cashFlowReconciledAt?: number
+  /**
+   * 回撤闸门冻结新买单的原因（最近一轮研判写入；撮合前再查一次）。
+   * null / 缺省 = 未冻结。
+   */
+  buyFreezeReason?: string | null
 }
 
 export type PrismIndustryLimits = Record<string, number> | Array<{ name: string; limitPct: number }>
@@ -382,6 +423,31 @@ export interface PrismTarget {
   source: 'agent' | 'user'
 }
 
+/** 条件计划（watchPlans）的持久化视图：落单后从委托账本派生，供下一轮提示词与界面读取 */
+export interface PrismWatchPlan {
+  /** 计划 id（同一标的+方向稳定） */
+  planId: string
+  /** 计划版本（同一 planId 改条件 +1） */
+  version: number
+  secid: string
+  name?: string
+  side: 'buy' | 'sell'
+  /** 触发价（= 限价挂单价） */
+  triggerPrice: number
+  shares: number
+  /** 到期日 `YYYY-MM-DD`（null = 无显式到期，按当日有效） */
+  expireAt?: string | null
+  invalidIf?: string | null
+  reason?: string | null
+  /** 生命周期状态（过期/失效/替换都写在这里，不留「静默 pending」） */
+  status: PrismPlanStatus
+  /** 状态原因（过期/失效/去重/成交） */
+  statusReason?: string | null
+  /** 委托 id（落单后） */
+  orderId?: string
+  updatedAt?: number
+}
+
 export interface PrismDecision {
   limits: { singlePct: number | null; totalPct: number | null; note: string | null; byIndustry?: PrismIndustryLimits }
   /** 本轮决策理由（一句话；orders 为空也必须给） */
@@ -394,7 +460,23 @@ export interface PrismDecision {
   reasonCode?: string | null
   /** 条件触发计划：不立即下单，满足触发价后由下一轮/引擎评估 */
   watchPlans?: Array<{ secid: string; side: 'buy' | 'sell'; triggerPrice: number; shares: number; expireAt?: string | null; invalid?: string | null; reason?: string | null }>
-  orders: Array<{ secid: string; side: 'buy' | 'sell'; price: number; shares: number; reason: string }>
+  orders: Array<{
+    secid: string
+    side: 'buy' | 'sell'
+    price: number
+    shares: number
+    reason: string
+    /* v0.267.0：watchPlans 直落限价单时保留计划身份（不丢 planId/version/expireAt/invalidIf/status） */
+    planId?: string
+    planVersion?: number
+    /** 截止时刻 epoch ms（由 `planExpireDay` 换算；到期即判 expired） */
+    expireAt?: number
+    planExpireDay?: string
+    planInvalidIf?: string | null
+    planInvalidPrice?: number
+    planInvalidDirection?: 'below' | 'above'
+    planStatus?: PrismPlanStatus
+  }>
   cancel: string[]
   /** v0.241.0：自动做T 计划（不占 orders；由引擎转成配对挂单） */
   tPlans?: Array<{

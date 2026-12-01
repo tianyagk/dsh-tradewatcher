@@ -11,6 +11,16 @@
 
 ---
 
+## v0.267.0 — A 阶段正确性修复
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 完整归档：初始 run 被挤出 20 条窗口后，最终 `replaceRun` 按 startedAt upsert 覆盖归档，归档只保留最终 placement/drawdown/rejects；读取按 startedAt 去重、坏行留痕。
+- 资金单源：`account.capital` 为唯一累计投入资本，`capitalLimit` 兼容同值；GET 不再用 settings.capital 覆盖；cash/capital/position/reconcile 同步。
+- `reconcileFlows`：默认只读预览；confirm 才执行；按 CASH 流水 id 幂等；旧账本缺迁移标记默认不重算，显式 `includeLegacy:true` 才迁移。
+- 条件单生命周期：保留 planId/version/expireAt/invalidIf/status；到期、价格证伪、失效阈值、回撤冻结、数据过期、费用/仓位闸；同计划同价同量去重，条件变化升版替换；手工撤单/copy-reset 终态不再显示 pending。
+- 新增资金流、条件单生命周期回归测试。
+
 ## v0.266.2 — 单笔金额分层
 
 `npm run check` 全量 + build 73 + `tsc` 0。
