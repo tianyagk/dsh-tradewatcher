@@ -147,6 +147,37 @@ function flowRowNode(key: string, label: string, text: string | null): React.Rea
     React.createElement(FlowTextView, { text, label }))
 }
 
+/** SCAN 的逐组候选判断：按板块一行一条，不在长段落里堆分号 */
+function flowScanNode(e: DeskFlowEntry): React.ReactElement | null {
+  const items = e.scanList ?? []
+  if (items.length === 0) return null
+  return React.createElement('div', { className: 'tw-ad-ev-r tw-ad-ev-scanrow', 'data-role': 'ad-flow-scan' },
+    React.createElement('span', { className: 'k' }, '板块'),
+    React.createElement('div', { className: 'tw-ad-scan-list' }, ...items.map((x, i) => {
+      const cls = /回避|不买/.test(x.action) ? 'is-avoid' : /候选|买入/.test(x.action) ? 'is-buy' : /持仓/.test(x.action) ? 'is-hold' : 'is-watch'
+      const meta = [x.reason, x.trigger === undefined || x.trigger === null || x.trigger === '' ? null : `触发 ${x.trigger}`, x.expire === undefined || x.expire === null || x.expire === '' ? null : `到期 ${x.expire}`].filter((v): v is string => typeof v === 'string' && v !== '').join(' · ')
+      return React.createElement('div', { key: `${x.group}-${i}`, className: 'tw-ad-scan-item' },
+        React.createElement('b', null, x.group),
+        React.createElement('span', { className: `tw-ad-scan-act ${cls}` }, x.action),
+        meta === '' ? null : React.createElement('span', { className: 'tw-ad-scan-meta', title: meta }, meta))
+    })))
+}
+
+/** SCAN 的条件计划：单列，不混进依据段落 */
+function flowWatchNode(e: DeskFlowEntry): React.ReactElement | null {
+  const items = e.watchList ?? []
+  if (items.length === 0) return null
+  return React.createElement('div', { className: 'tw-ad-ev-r tw-ad-ev-scanrow', 'data-role': 'ad-flow-watch' },
+    React.createElement('span', { className: 'k' }, '计划'),
+    React.createElement('div', { className: 'tw-ad-scan-list' }, ...items.map((x, i) => {
+      const meta = [`${x.side === 'buy' ? '买' : '卖'} ${x.shares} 股`, `触发 ${x.triggerPrice}`, x.expireAt ? `到期 ${x.expireAt}` : null, x.reason].filter((v): v is string => typeof v === 'string' && v !== '').join(' · ')
+      return React.createElement('div', { key: `${x.secid}-${i}`, className: 'tw-ad-scan-item' },
+        React.createElement('b', null, x.secid),
+        React.createElement('span', { className: 'tw-ad-scan-act is-plan' }, '条件'),
+        React.createElement('span', { className: 'tw-ad-scan-meta', title: meta }, meta))
+    })))
+}
+
 /** 决策流单条（时间轴卡）：徽标 / 标题 / 时间 + 三段落 + chips + 风控结论 */
 function flowEntryNode(e: DeskFlowEntry): React.ReactElement {
   const chips = flowChipsOf(e)
@@ -160,8 +191,10 @@ function flowEntryNode(e: DeskFlowEntry): React.ReactElement {
     : [
         flowRowNode('action', '动作', e.action),
         flowRowNode('basis', '依据', e.basis),
+        flowScanNode(e),
+        flowWatchNode(e),
         flowRowNode('risk', '风控', e.risk),
-      ]
+      ].filter((x): x is React.ReactElement => x !== null)
   return React.createElement('article', { key: e.id, className: `tw-ad-ev is-${e.kind.toLowerCase()}`, 'data-role': 'ad-flow-item', 'data-kind': e.kind, 'data-scope': e.scope ?? null },
     React.createElement('div', { className: 'tw-ad-ev-rail' }, React.createElement('i', { className: 'tw-ad-ev-dot' })),
     React.createElement('div', { className: 'tw-ad-ev-body' },

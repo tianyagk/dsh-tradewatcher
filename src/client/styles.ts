@@ -1291,6 +1291,15 @@ color-scheme:dark}
 .tw-ad-ev-r{display:grid;grid-template-columns:30px minmax(0,1fr);gap:7px;align-items:start;min-width:0}
 .tw-ad-ev-r .k{font-size:12px;color:var(--tw-muted);letter-spacing:.4px;text-align:right}
 .tw-ad-ev-r .v{display:block;width:100%;max-width:100%;font-size:12px;color:var(--tw-dim);line-height:1.55;min-width:0;overflow-wrap:anywhere;word-break:break-word;white-space:normal}
+.tw-ad-scan-list{display:flex;flex-direction:column;gap:2px;min-width:0;width:100%}
+.tw-ad-scan-item{display:grid;grid-template-columns:96px 44px minmax(0,1fr);gap:6px;align-items:baseline;min-width:0;line-height:1.5}
+.tw-ad-scan-item b{font-size:12px;font-weight:600;color:var(--tw-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tw-ad-scan-act{font-size:12px;text-align:center;border-radius:3px;padding:0 3px;background:var(--tw-card2);color:var(--tw-muted);white-space:nowrap}
+.tw-ad-scan-act.is-buy{color:var(--tw-up);background:rgba(34,197,94,.10)}
+.tw-ad-scan-act.is-avoid{color:var(--tw-danger);background:rgba(255,92,92,.10)}
+.tw-ad-scan-act.is-hold{color:var(--tw-human);background:rgba(240,169,59,.10)}
+.tw-ad-scan-act.is-plan{color:var(--tw-accent);background:rgba(91,140,255,.12)}
+.tw-ad-scan-meta{font-size:12px;color:var(--tw-dim);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .tw-ad-ev-r .v.is-clamp{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
 .tw-ad-ev-vw{position:relative;min-width:0;width:100%;display:flex;flex-direction:column;align-items:flex-start;gap:2px;padding-right:38px}
 .tw-root .tw-ad-ev-more{position:absolute;right:0;top:-1px;padding:0;border:0;background:none;color:var(--tw-accent);font-size:12px;line-height:1.55;cursor:pointer}
@@ -1518,6 +1527,8 @@ color-scheme:dark}
   .tw-ad-autot-judge{white-space:normal !important}
 }
 @media (max-width:560px){
+  .tw-ad-scan-item{grid-template-columns:80px 42px minmax(0,1fr)}
+  .tw-ad-scan-meta{white-space:normal}
   .tw-ad-autot-mask{padding:0}
   .tw-ad-autot{width:100vw;height:100vh;max-height:none;border-radius:0;border:0}
   .tw-ad-autot-body{padding:10px 12px;gap:8px;overflow-y:auto;scrollbar-width:none}

@@ -242,6 +242,9 @@ export const FLOW_TABS: ReadonlyArray<DeskFlowTabDef> = [
   { id: 'cons', label: '约束' },
 ]
 
+export interface DeskScanItem { group: string; action: string; reason?: string; trigger?: string | null; invalid?: string | null; expire?: string | null }
+export interface DeskWatchItem { secid: string; side: string; triggerPrice: number; shares: number; expireAt?: string | null; invalid?: string | null; reason?: string | null }
+
 export interface DeskFlowEntry {
   id: string
   at: number
@@ -271,6 +274,10 @@ export interface DeskFlowEntry {
   verdict: 'pass' | 'block'
   /** 底部结论 pill 文案：HOLD 写自身判定（超单票上限 / 触及止损线 / …），不冒充「风控拦截」 */
   verdictLabel?: string | null
+  /** SCAN 的结构化逐组判断；其它类型无 */
+  scanList?: DeskScanItem[]
+  /** SCAN 的条件计划 */
+  watchList?: DeskWatchItem[]
 }
 
 export interface FlowOrderInput {
@@ -308,7 +315,7 @@ export interface FlowRunInput {
   decision?: null | {
     note?: string | null
     candidateScan?: ReadonlyArray<{ group: string; action: string; reason?: string; trigger?: string | null; invalid?: string | null; expire?: string | null }>
-    watchPlans?: ReadonlyArray<{ secid: string; side: string; triggerPrice: number; shares: number; expireAt?: string | null; reason?: string | null }>
+    watchPlans?: ReadonlyArray<{ secid: string; side: string; triggerPrice: number; shares: number; expireAt?: string | null; invalid?: string | null; reason?: string | null }>
     orders?: ReadonlyArray<unknown>
     cancel?: ReadonlyArray<unknown>
     rejects?: ReadonlyArray<{ secid: string; side: 'buy' | 'sell'; price: number; shares: number; reason: string }>
@@ -563,7 +570,9 @@ export function flowEntriesOf(input: {
       cats: ['scan'],
       title: `本轮决策 · 挂单 ${o} / 撤单 ${c} / 拦截 ${k}`,
       action: `本轮决策产出挂单 ${o} 笔、撤单 ${c} 笔、拦截 ${k} 笔`,
-      basis: [plainOf(d?.note), (d?.watchPlans ?? []).length > 0 ? `条件计划：${(d?.watchPlans ?? []).map((x) => `${x.secid} ${x.side} ${x.shares}@${x.triggerPrice}${x.expireAt ? `（到期 ${x.expireAt}）` : ''}`).join('；')}` : null, (d?.candidateScan ?? []).length > 0 ? `候选扫描：${(d?.candidateScan ?? []).map((x) => `${x.group}=${x.action}${x.reason === undefined || x.reason === '' ? '' : `（${x.reason}）`}${x.trigger === undefined || x.trigger === null || x.trigger === '' ? '' : `｜触发 ${x.trigger}`}${x.expire === undefined || x.expire === null || x.expire === '' ? '' : `｜到期 ${x.expire}`}`).join('；')}` : null].filter((x): x is string => x !== null && x !== '').join('\n') || null,
+      basis: plainOf(d?.note) ?? null,
+      scanList: (d?.candidateScan ?? []).map((x) => ({ group: x.group, action: x.action, reason: x.reason, trigger: x.trigger, invalid: x.invalid, expire: x.expire })),
+      watchList: (d?.watchPlans ?? []).map((x) => ({ secid: x.secid, side: x.side, triggerPrice: x.triggerPrice, shares: x.shares, expireAt: x.expireAt, invalid: x.invalid, reason: x.reason })),
       risk: gate ? `回撤闸门：${r.drawdown?.status ?? '触发，拒新买单'}` : parseErr !== null ? `解析失败：${digestOf(parseErr, 40)}` : (r.error === null || r.error === undefined ? '风控通过' : `执行失败：${digestOf(r.error, 40)}`),
       ms,
       review: null,
