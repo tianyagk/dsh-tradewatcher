@@ -569,13 +569,15 @@ async function styleContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid
   const broad = deps.trading.account().positions.filter((p) => broadRe.test(p.name)).map((p) => retOf(p.secid)).filter((v): v is number => v !== null)
   const broadRet = median(broad)
   const groups = deps.data.watchData().groups.filter((g) => g.archived !== true)
-  const stats: Array<{ name: string; ret: number; breadth: number; n: number }> = []
+  const stats: Array<{ name: string; ret: number; breadth: number; n: number; names: string[] }> = []
   for (const g of groups) {
-    const vals = deps.data.watchData().items.filter((i) => i.groupId === g.id).map((i) => retOf(i.secid)).filter((v): v is number => v !== null)
+    const groupItems = deps.data.watchData().items.filter((i) => i.groupId === g.id)
+    const vals = groupItems.map((i) => retOf(i.secid)).filter((v): v is number => v !== null)
     const ret = median(vals)
     if (ret === null || vals.length < 3) continue
     const breadth = broadRet === null ? 0 : vals.filter((v) => v > broadRet).length / vals.length
-    stats.push({ name: g.name, ret, breadth, n: vals.length })
+    const names = groupItems.map((i) => ({ name: i.name, ret: retOf(i.secid) })).filter((x): x is { name: string; ret: number } => x.ret !== null).sort((a, b) => b.ret - a.ret).slice(0, 3).map((x) => `${x.name} ${x.ret >= 0 ? '+' : ''}${x.ret.toFixed(2)}%`)
+    stats.push({ name: g.name, ret, breadth, n: vals.length, names })
   }
   stats.sort((a, b) => b.ret - a.ret)
   const top = stats.slice(0, 3)
@@ -587,7 +589,7 @@ async function styleContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid
   return [
     '【市场风格（引擎代理口径；不是全市场统计）】',
     `判定：${label}。宽基代理（持仓宽基 ETF）5 日动量中位 ${pct(broadRet)}；自选分组中位 ${pct(themeAvg)}。`,
-    ...top.map((x) => `- ${x.name}：5 日动量中位 ${pct(x.ret)}，强于宽基比例 ${(x.breadth * 100).toFixed(0)}%（n=${x.n}）`),
+    ...stats.map((x) => `- ${x.name}：5 日动量中位 ${pct(x.ret)}，强于宽基比例 ${(x.breadth * 100).toFixed(0)}%（n=${x.n}）；代表 ${x.names.join(' / ') || '—'}`),
     '口径：自选分组代理 + 持仓宽基 ETF，不包含涨跌家数/涨停家数/板块成交额；风格判断只作事实，不单独构成买卖建议。',
   ].join('\n')
 }
