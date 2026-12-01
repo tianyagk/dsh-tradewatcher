@@ -1808,8 +1808,8 @@ async function placeDecisionLocked(
       // v0.202.0：引擎落库的委托一律记为自动；人工单不会走这条路径
       origin: 'auto',
     }
-    if (orders.some((o) => o.id === order.id)) {
-      skippedReasons.push({ secid: d.secid, reason: '重复决策（同一秒/同一委托已存在）' })
+    if (orders.some((o) => o.id === order.id || (o.status === 'pending' && o.secid === d.secid && o.side === d.side && o.price === d.price && o.shares === d.shares))) {
+      skippedReasons.push({ secid: d.secid, reason: '重复决策（同一挂单已存在）' })
       continue
     }
     if (afterHours) {

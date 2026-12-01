@@ -168,7 +168,7 @@ function flowWatchNode(e: DeskFlowEntry): React.ReactElement | null {
   const items = e.watchList ?? []
   if (items.length === 0) return null
   return React.createElement('div', { className: 'tw-ad-ev-r tw-ad-ev-scanrow', 'data-role': 'ad-flow-watch' },
-    React.createElement('span', { className: 'k' }, '计划'),
+    React.createElement('span', { className: 'k' }, '条件单'),
     React.createElement('div', { className: 'tw-ad-scan-list' }, ...items.map((x, i) => {
       const meta = [`${x.side === 'buy' ? '买' : '卖'} ${x.shares} 股`, `触发 ${x.triggerPrice}`, x.expireAt ? `到期 ${x.expireAt}` : null, x.reason].filter((v): v is string => typeof v === 'string' && v !== '').join(' · ')
       return React.createElement('div', { key: `${x.secid}-${i}`, className: 'tw-ad-scan-item' },

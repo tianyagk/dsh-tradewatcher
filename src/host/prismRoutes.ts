@@ -1315,25 +1315,19 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
   }
 }
 
-/** 条件计划触发：只把已到价/未过期的 watchPlans 转成本轮 orders，其余保留；不提前猜触发 */
-export function triggerWatchPlans(
-  decision: PrismDecision,
-  quotes: Record<string, QuoteLite>,
-  today: string,
-): PrismDecision {
+/** 条件计划直接落成限价委托：触发条件就是挂单价格，不再在 SCAN 里二次判断 */
+export function materializeWatchPlans(decision: PrismDecision, today: string): PrismDecision {
   const plans = decision.watchPlans ?? []
   if (plans.length === 0) return decision
-  const kept: NonNullable<PrismDecision['watchPlans']> = []
-  const triggered: PrismDecision['orders'] = []
+  const orders: PrismDecision['orders'] = [...decision.orders]
   for (const p of plans) {
     if (typeof p.expireAt === 'string' && p.expireAt !== '' && p.expireAt < today) continue
-    const q = quotes[p.secid]
-    const px = typeof q?.price === 'number' && q.price > 0 ? q.price : null
-    const hit = px !== null && (p.side === 'buy' ? px <= p.triggerPrice : px >= p.triggerPrice)
-    if (!hit) { kept.push(p); continue }
-    triggered.push({ secid: p.secid, side: p.side, price: p.triggerPrice, shares: p.shares, reason: `条件计划触发：${p.reason ?? '到价'}` })
+    orders.push({
+      secid: p.secid, side: p.side, price: p.triggerPrice, shares: p.shares,
+      reason: `条件单：${p.reason ?? '触发价挂单'}${p.expireAt ? `（到期 ${p.expireAt}）` : ''}`,
+    })
   }
-  return { ...decision, orders: [...decision.orders, ...triggered], ...(kept.length === 0 ? { watchPlans: [] } : { watchPlans: kept }) }
+  return { ...decision, orders, watchPlans: [] }
 }
 
 export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promise<Awaited<ReturnType<typeof runPrismAnalysis>>> {
@@ -1353,12 +1347,8 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
     const names = new Map<string, string>([...account.positions.map((p) => [p.secid, p.name] as const), ...deps.data.watchData().items.map((w) => [w.secid, w.name] as const)])
     await deps.store.saveTargets((run.decision.targets ?? []).map((t) => ({ ...t, name: names.get(t.secid) }))).catch(() => undefined)
   }
-  // 条件计划先到价转换：未触发的继续保留，触发后才进入真实委托闸门
-  const watchSecids = (run.decision.watchPlans ?? []).map((p) => p.secid)
-  if (watchSecids.length > 0) {
-    const planQuotes = await quoteLiteOf(deps, watchSecids)
-    run.decision = triggerWatchPlans(run.decision, planQuotes, dayOf(now()))
-  }
+  // 条件计划直接落成限价委托：挂单价就是触发价，成交由撮合引擎按 bar 判断
+  run.decision = materializeWatchPlans(run.decision, dayOf(now()))
   // P0-10：候选池白名单闸（持仓 + 可交易自选）。池外委托在这里就被拒并留原因，
   // 不进入后面的裁剪/费用闸/撮合（提示词只是第一道，引擎闸门才是执行点）。
   const pool = candidatePoolOf(account.positions, deps.data.watchData().items)

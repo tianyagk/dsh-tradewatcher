@@ -11,6 +11,15 @@
 
 ---
 
+## v0.266.1 — 条件计划直接落限价挂单
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `watchPlans` 不再等下一轮到价判断：直接按 `triggerPrice` 转成限价 `orders`，成交由撮合引擎按 bar 判断；
+- 不再在 SCAN 卡里二次判断“计划是否触发”；
+- 相同 secid/side/price/shares 的 pending 挂单去重，防重复下单；
+- 条件计划字段保留在 schema/planState，用于生成挂单与到期控制。
+
 ## v0.266.0 — 条件计划到价转真实委托
 
 `npm run check` 全量 + build 73 + `tsc` 0。

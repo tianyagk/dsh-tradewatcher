@@ -32,5 +32,5 @@ export const PRISM_DECISION_SCHEMA =
   '"candidateScan":[{"group":"分组名","ret5":数字或null,"breadth":0到1,"action":"候选|观察|回避|持仓","reason":"≤40字","trigger":"触发价/条件（观察/候选必填）","invalid":"失效条件","expire":"复核/到期日"}],' +
   '"targets":[{"secid":"1.688825","targetPct":数字0到100,"kind":"事件|周期|题材|价值|宽基","reason":"目标仓位依据"}],' +
   '"reasonCode":"NO_TRIGGER_HIT|EVENT_PENDING|DATA_MISSING|THESIS_INVALID|GATE|null",' +
-  '"watchPlans":[{"secid":"1.688825","side":"buy|sell","triggerPrice":数字,"shares":整百,"expireAt":"YYYY-MM-DD","invalid":"失效条件","reason":"原因"}]}。' +
+  '"watchPlans":[{"secid":"1.688825","side":"buy|sell","triggerPrice":数字,"shares":整百,"expireAt":"YYYY-MM-DD","invalid":"失效条件","reason":"原因"}]}。watchPlans 会直接按 triggerPrice 落成限价挂单，不是观察项；成交条件就是挂单价本身。' +
   'tPlans 必须出现：没有计划就输出空数组 []；只对【自动做T·可计划标的】给计划。candidateScan 必须覆盖所有 ≥3 只的自选分组（无动作也要给观察/回避及原因）。targets 必须给出所有持仓及本轮拟操作标的的目标仓位，由你结合事件/估值/拥挤度/资金/大盘判断，不得套固定比例。orders 为空但存在仓位缺口时，reasonCode 不得为空；有仓位缺口但不想立即成交时，至少给一条 watchPlans（触发价+到期日）。严格 JSON（不得注释、尾逗号、额外文字）；不要输出别的 JSON。'
