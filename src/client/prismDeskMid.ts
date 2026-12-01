@@ -304,6 +304,7 @@ export interface FlowRunInput {
   /** 本轮整篇汇总（结论段兜底：只取第一句） */
   summary?: string | null
   analyses?: ReadonlyArray<{ key: string; label: string; text: string | null; error: string | null }>
+  drawdown?: null | { triggered?: boolean; status?: string }
   decision?: null | {
     note?: string | null
     orders?: ReadonlyArray<unknown>
@@ -552,6 +553,7 @@ export function flowEntriesOf(input: {
         verdict: 'pass',
       })
     }
+    const gate = r.drawdown?.triggered === true
     push({
       id: `scan-${r.startedAt}-${r.slot ?? ''}`,
       at: ended ?? r.startedAt,
@@ -560,11 +562,12 @@ export function flowEntriesOf(input: {
       title: `本轮决策 · 挂单 ${o} / 撤单 ${c} / 拦截 ${k}`,
       action: `本轮决策产出挂单 ${o} 笔、撤单 ${c} 笔、拦截 ${k} 笔`,
       basis: plainOf(d?.note) ?? null,
-      risk: parseErr !== null ? `解析失败：${digestOf(parseErr, 40)}` : (r.error === null || r.error === undefined ? '风控通过' : `执行失败：${digestOf(r.error, 40)}`),
+      risk: gate ? `回撤闸门：${r.drawdown?.status ?? '触发，拒新买单'}` : parseErr !== null ? `解析失败：${digestOf(parseErr, 40)}` : (r.error === null || r.error === undefined ? '风控通过' : `执行失败：${digestOf(r.error, 40)}`),
       ms,
       review: null,
       tok: null,
-      verdict: parseErr !== null || (typeof r.error === 'string' && r.error !== '') ? 'block' : 'pass',
+      verdict: gate || parseErr !== null || (typeof r.error === 'string' && r.error !== '') ? 'block' : 'pass',
+      verdictLabel: gate ? '回撤闸门' : undefined,
     })
   }
 

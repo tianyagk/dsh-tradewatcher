@@ -11,6 +11,14 @@
 
 ---
 
+## v0.264.5 — 决策流显示回撤闸门状态
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 决策流 SCAN 卡不再在回撤闸门触发时写「风控通过」；改为「回撤闸门：…」并显示「回撤闸门」徽标；
+- `FlowRunInput` 接收 `drawdown.triggered/status`；
+- 现金/持仓/资金流不计盈亏与历史 `reconcileFlows` 校正属于 v0.264.4。
+
 ## v0.264.4 — 入金/出金/改持仓不计入盈亏
 
 `npm run check` 全量 + build 73 + `tsc` 0。

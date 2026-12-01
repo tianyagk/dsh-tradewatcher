@@ -66,6 +66,8 @@ export interface TradingCalendarStatus {
 
 interface Cache {
   path: string
+  /** 该缓存按哪个自然月计算覆盖状态 */
+  month: string
   mtimeMs: number
   size: number
   status: TradingCalendarStatus
@@ -160,9 +162,9 @@ function emptyStatus(path: string, warning: string | null, others: Partial<Tradi
  * `quarantineBroken = true` 时，损坏文件会被改名隔离（默认只在 `npm run calendar:check` 与
  * 启动路径里做，避免只读的快照路径产生写副作用）。
  */
-export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } = {}): Promise<TradingCalendarStatus> {
+export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } = {}, now: number = Date.now()): Promise<TradingCalendarStatus> {
   const path = tradingCalendarPath()
-  const month = shDayOf(Date.now()).slice(0, 7)
+  const month = shDayOf(now).slice(0, 7)
   let st: { mtimeMs: number; size: number } | null = null
   try {
     const s = statSync(path)
@@ -170,12 +172,12 @@ export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } =
   } catch {
     st = null
   }
-  if (cache !== null && cache.path === path && st !== null && cache.mtimeMs === st.mtimeMs && cache.size === st.size) {
+  if (cache !== null && cache.path === path && cache.month === month && st !== null && cache.mtimeMs === st.mtimeMs && cache.size === st.size) {
     return cache.status
   }
   if (st === null) {
     const status = emptyStatus(path, null)
-    cache = { path, mtimeMs: 0, size: 0, status, closures: new Set() }
+    cache = { path, month, mtimeMs: 0, size: 0, status, closures: new Set() }
     return status
   }
 
@@ -188,7 +190,7 @@ export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } =
     const status = emptyStatus(path, `交易日历文件损坏（${reason}）⇒ 已退回内置规则${quarantinePath !== null ? `；原文件已隔离到 ${quarantinePath}` : ''}`, {
       fileExists: true, invalid: { reason, quarantinePath },
     })
-    cache = { path, mtimeMs: st.mtimeMs, size: st.size, status, closures: new Set() }
+    cache = { path, month, mtimeMs: st.mtimeMs, size: st.size, status, closures: new Set() }
     return status
   }
 
@@ -199,7 +201,7 @@ export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } =
     const status = emptyStatus(path, `交易日历文件不合法（${reason}）⇒ 已退回内置规则${quarantinePath !== null ? `；原文件已隔离到 ${quarantinePath}` : ''}`, {
       fileExists: true, invalid: { reason, quarantinePath },
     })
-    cache = { path, mtimeMs: st.mtimeMs, size: st.size, status, closures: new Set() }
+    cache = { path, month, mtimeMs: st.mtimeMs, size: st.size, status, closures: new Set() }
     return status
   }
 
@@ -223,7 +225,7 @@ export async function loadTradingCalendar(opts: { quarantineBroken?: boolean } =
     fileExists: true,
     monthsByKey: checked.data.months,
   }
-  cache = { path, mtimeMs: st.mtimeMs, size: st.size, status, closures }
+  cache = { path, month, mtimeMs: st.mtimeMs, size: st.size, status, closures }
   return status
 }
 
@@ -301,7 +303,7 @@ export async function calendarCheckReport(
   now = Date.now(),
   judge?: (ts: number) => { trading: boolean; reason: 'weekend' | 'holiday' | null; label: string | null },
 ): Promise<CalendarCheckReport> {
-  const status = await loadTradingCalendar({ quarantineBroken: true })
+  const status = await loadTradingCalendar({ quarantineBroken: true }, now)
   const upcoming: CalendarCheckReport['upcoming'] = []
   for (let i = 0; i < 10; i += 1) {
     const ts = now + i * 86_400_000
