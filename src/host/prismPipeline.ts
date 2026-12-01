@@ -49,6 +49,8 @@ export interface PrismInputs {
   round?: string
   /** 组合目标（用户设定） */
   goal?: string
+  /** 标的策略表（按类型给不同 playbook） */
+  strategy?: string
   /** P1-4：【上一轮决策与计划状态】 */
   plan?: string
   /** P1-7：【外盘与大宗】只读事实 */
@@ -105,6 +107,7 @@ const compileInput = (inputs: PrismInputs, withNews = true): string => {
     inputs.skeleton.trim() || '—',
     ...(inputs.round !== undefined && inputs.round.trim() !== '' ? [inputs.round] : []),
     ...(inputs.goal !== undefined && inputs.goal.trim() !== '' ? [inputs.goal] : []),
+    ...(inputs.strategy !== undefined && inputs.strategy.trim() !== '' ? [inputs.strategy] : []),
     ...(inputs.plan !== undefined && inputs.plan.trim() !== '' ? [inputs.plan] : []),
     ...(inputs.macro !== undefined && inputs.macro.trim() !== '' ? [inputs.macro] : []),
     ...(inputs.style !== undefined && inputs.style.trim() !== '' ? [inputs.style] : []),

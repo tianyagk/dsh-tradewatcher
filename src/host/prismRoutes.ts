@@ -552,6 +552,45 @@ export async function autoTContextOf(deps: PrismRouteDeps, account: PrismAccount
 
 
 
+/** 标的策略分类（R-策略）：按用户描述的持有逻辑给出不同 playbook；目标仓位未配置时不猜具体数字 */
+function strategyRowOf(name: string, group: string): { kind: string; target: string; playbook: string } {
+  if (name.includes('长鑫')) return {
+    kind: '指数纳入事件',
+    target: '大仓位（具体比例未配置，按单票上限 30% 内分批）',
+    playbook: '12 月指数纳入前择时低位分批补充；不追高、不在单日脉冲打满；事件兑现前保留底仓，事件后按利好兑现节奏评估',
+  }
+  if (name.includes('招商轮船')) return {
+    kind: '周期长持',
+    target: '逐步恢复历史仓位（具体比例未配置）',
+    playbook: '等 2027Q1 财报验证；底仓不动，区间反复做 T 降本；每次 T 不超过计划量 1/3，不用 T 改变长期方向',
+  }
+  if (/红利增长|价值投资|长期投资/.test(group)) return { kind: '价值/红利长持', target: '按配置', playbook: '低波底仓，跌了按正超额补、涨到拥挤再平衡；不追题材' }
+  if (group === 'VLCC') return { kind: '周期长持', target: '按配置', playbook: '等运价/季报验证，底仓+区间 T，不在运价脉冲顶部加仓' }
+  if (/机器人|光模块|英伟达链|华为昇腾|国产链|国产半导体|消费电子|MLCC/.test(group)) return { kind: '题材成长', target: '按配置', playbook: '位置/拥挤度决定节奏，L2 确认才加；强势但拥挤只观察，回撤再评估' }
+  if (group === '创新药') return { kind: '事件成长', target: '按配置', playbook: '等临床/审批催化，分批，不在单一消息日追高' }
+  if (/游戏|影视传媒/.test(group)) return { kind: '题材短线', target: '轻仓', playbook: '只做有催化的强势段，跌破关键位退出，不长期补跌' }
+  return { kind: '观察', target: '—', playbook: '按大盘风格与个股相对强弱决定，不套用长鑫/招商轮船模板' }
+}
+
+function strategyContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: string; name: string }>): string {
+  const data = deps.data.watchData()
+  const groupOf = new Map<string, string>()
+  for (const g of data.groups) for (const i of data.items) if (i.groupId === g.id) groupOf.set(i.secid, g.name)
+  const held = new Set(deps.trading.account().positions.map((p) => p.secid))
+  const rows: string[] = []
+  for (const p of deps.trading.account().positions) {
+    const r = strategyRowOf(p.name, groupOf.get(p.secid) ?? '')
+    rows.push(`- ${p.name}（${p.secid}，持仓）：${r.kind}；目标 ${r.target}；${r.playbook}`)
+  }
+  for (const w of watch) {
+    if (held.has(w.secid)) continue
+    if (!/长鑫|招商轮船/.test(w.name)) continue
+    const r = strategyRowOf(w.name, groupOf.get(w.secid) ?? '')
+    rows.push(`- ${w.name}（${w.secid}，自选）：${r.kind}；目标 ${r.target}；${r.playbook}`)
+  }
+  return ['【策略表（按标的类型，不套同一模板）】', ...rows].join('\n')
+}
+
 /** 市场风格代理（R-风格）：用持仓宽基 ETF 与自选分组的中位 5 日动量做比较；不是全市场口径 */
 async function styleContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: string; name: string }>): Promise<string> {
   const rows: Array<Record<string, unknown>> = await factorRowsOf(deps, watch).catch(() => [])
@@ -780,6 +819,7 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
     candidates: await candidatesCachedOf(deps, watch).catch(() => '【候选池（持仓 + 自选）】\n—（本轮取数失败）'),
     limits: limitsTextOf(deps.store.settings()),
     goal: goalsTextOf(),
+    strategy: strategyContextOf(deps, watch),
     autoT: await autoTContextOf(deps, account).catch(() => '【自动做T·可计划标的】\n—（ATR/振幅取数失败，本轮不要给 tPlans）'),
     drawdown: (() => {
       const st = deps.store.settings()
