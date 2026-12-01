@@ -35,6 +35,11 @@ export interface IndexTech {
   rsi14: number | null
   volRatio: number | null
   pos20: number | null
+  /** 52 周位置（最近 250 根日线；样本不足仍按可用区间，bar 数另报） */
+  pos52: number | null
+  /** 距 52 周高/低（%） */
+  dist52High: number | null
+  dist52Low: number | null
 }
 
 const round = (v: number, n = 2): number => Math.round(v * 10 ** n) / 10 ** n
@@ -108,6 +113,12 @@ export function techOf(def: IndexDef, bars: readonly DayBar[]): IndexTech {
   const hi = recent20.length > 0 ? Math.max(...recent20.map((b) => b.high)) : null
   const lo = recent20.length > 0 ? Math.min(...recent20.map((b) => b.low)) : null
   const pos20 = last !== null && hi !== null && lo !== null && hi > lo ? ((last - lo) / (hi - lo)) * 100 : null
+  const recent52 = bars.slice(-250)
+  const hi52 = recent52.length > 0 ? Math.max(...recent52.map((b) => b.high)) : null
+  const lo52 = recent52.length > 0 ? Math.min(...recent52.map((b) => b.low)) : null
+  const pos52 = last !== null && hi52 !== null && lo52 !== null && hi52 > lo52 ? ((last - lo52) / (hi52 - lo52)) * 100 : null
+  const dist52High = last !== null && hi52 !== null && hi52 > 0 ? ((last - hi52) / hi52) * 100 : null
+  const dist52Low = last !== null && lo52 !== null && lo52 > 0 ? ((last - lo52) / lo52) * 100 : null
   return {
     name: def.name, secid: def.secid, role: def.role, bars: n,
     close: last,
@@ -117,6 +128,9 @@ export function techOf(def: IndexDef, bars: readonly DayBar[]): IndexTech {
     rsi14: (() => { const r = rsiOf(closes); return r === null ? null : round(r, 1) })(),
     volRatio: volRatio === null ? null : round(volRatio, 2),
     pos20: pos20 === null ? null : round(pos20, 1),
+    pos52: pos52 === null ? null : round(pos52, 1),
+    dist52High: dist52High === null ? null : round(dist52High, 2),
+    dist52Low: dist52Low === null ? null : round(dist52Low, 2),
   }
 }
 
@@ -128,7 +142,7 @@ const px = (v: number | null): string => (v === null ? '—' : v < 10 ? v.toFixe
 /** 一行一只指数（缺数据写 — 并给原因，不编） */
 export function indexTechLineOf(t: IndexTech, why?: string): string {
   if (t.close === null) return `- ${t.name}（${t.secid}，${t.role}）：—（${why ?? '未取到日线'}）`
-  return `- ${t.name}（${t.secid}，${t.role}）：收 ${px(t.close)}（当日 ${pct(t.chg1)}）；动量 5日 ${pct(t.chg5)} / 20日 ${pct(t.chg20)} / 60日 ${pct(t.chg60)}；MA5 ${px(t.ma5)} / MA20 ${px(t.ma20)} / MA60 ${px(t.ma60)}（${t.maState ?? '—'}）；MACD DIF ${num(t.dif)} / DEA ${num(t.dea)} / 柱 ${num(t.hist)}（${t.macdState ?? '—'}）；RSI14 ${num(t.rsi14, 1)}；量比(5日均量/20日均量) ${num(t.volRatio)}；20日区间位置 ${t.pos20 === null ? '—' : `${t.pos20.toFixed(1)}%`}`
+  return `- ${t.name}（${t.secid}，${t.role}）：收 ${px(t.close)}（当日 ${pct(t.chg1)}）；动量 5日 ${pct(t.chg5)} / 20日 ${pct(t.chg20)} / 60日 ${pct(t.chg60)}；MA5 ${px(t.ma5)} / MA20 ${px(t.ma20)} / MA60 ${px(t.ma60)}（${t.maState ?? '—'}）；MACD DIF ${num(t.dif)} / DEA ${num(t.dea)} / 柱 ${num(t.hist)}（${t.macdState ?? '—'}）；RSI14 ${num(t.rsi14, 1)}；量比(5日均量/20日均量) ${num(t.volRatio)}；20日位置 ${t.pos20 === null ? '—' : `${t.pos20.toFixed(1)}%`}；52周位置 ${t.pos52 === null ? '—' : `${t.pos52.toFixed(1)}%`}（距高 ${t.dist52High === null ? '—' : `${t.dist52High.toFixed(1)}%`} / 距低 ${t.dist52Low === null ? '—' : `${t.dist52Low.toFixed(1)}%`}）`
 }
 
 export interface IndexTechDeps {

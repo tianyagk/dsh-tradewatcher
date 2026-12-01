@@ -11,6 +11,18 @@
 
 ---
 
+## v0.265.0 — 分层策略 P0：目标仓位、缺口、再风险
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `PrismTarget` + `prism-targets.json`：智能体输出 `targets`（secid/targetPct/kind/reason），按 secid 持久化；
+- 【策略表】不再写死目标，显示智能体已定的目标或“待本轮制定”；
+- 新增【目标与缺口】：当前权重、目标、缺口、现金拖累方程、每周可部署比例；
+- 新增【再风险】：回撤闸门复位后明确“40% 不是新常态”，要求按缺口分批恢复；
+- 候选池新增 52 周位置/距高距低；
+- `reasonCode` + `watchPlans`：空单必须给原因码；有缺口不想立即成交时给触发价+到期日；
+- `decisionProblems` 对空单缺 `reasonCode` 标记问题（不再只查“不买/不卖”）。
+
 ## v0.264.8 — 按标的类型的分层交易策略
 
 `npm run check` 全量 + build 73 + `tsc` 0。

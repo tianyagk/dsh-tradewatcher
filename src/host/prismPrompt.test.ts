@@ -49,7 +49,7 @@ test('捕获的 5 个请求体都含账户快照；汇总要求 note，limits �
         seen.push(Array.isArray(raw) ? raw.map((b) => (b as { text?: string }).text ?? '').join('') : String(raw))
         const text = calls <= 4
           ? `分报告${calls}`
-          : '汇总\n```json\n{"note":"不买：无新增资金；不卖：未破止损","limits":{"singlePct":20,"totalPct":50,"note":"按总资产 20%"},"orders":[],"cancel":[]}\n```'
+          : '汇总\n```json\n{"note":"不买：无新增资金；不卖：未破止损","reasonCode":"NO_TRIGGER_HIT","limits":{"singlePct":20,"totalPct":50,"note":"按总资产 20%"},"orders":[],"cancel":[]}\n```'
         return (async function* () { yield { type: 'text-delta', text } })()
       },
     }
@@ -73,7 +73,7 @@ test('捕获的 5 个请求体都含账户快照；汇总要求 note，limits �
 })
 
 test('orders=[] 且 note 只讲买入侧 ⇒ 决策自检必败；两侧齐全才过', () => {
-  const ok = decisionProblems({ limits: { singlePct: 20, totalPct: 50, note: 'x' }, note: '不买：估值不够；不卖：止损位未破', orders: [], cancel: [], rejects: [], parseError: null })
+  const ok = decisionProblems({ limits: { singlePct: 20, totalPct: 50, note: 'x' }, note: '不买：估值不够；不卖：止损位未破', reasonCode: 'NO_TRIGGER_HIT', orders: [], cancel: [], rejects: [], parseError: null })
   assert.deepEqual(ok, [])
   const buyOnly = decisionProblems({ limits: { singlePct: 20, totalPct: 50, note: 'x' }, note: '不买：估值不够', orders: [], cancel: [], rejects: [], parseError: null })
   assert.ok(buyOnly.some((x) => x.includes('不卖') || x.includes('减仓')))

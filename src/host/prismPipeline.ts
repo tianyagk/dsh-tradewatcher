@@ -51,6 +51,10 @@ export interface PrismInputs {
   goal?: string
   /** 标的策略表（按类型给不同 playbook） */
   strategy?: string
+  /** 目标仓位与缺口/现金拖累 */
+  targetGap?: string
+  /** 闸门复位后的再风险提示 */
+  reRisk?: string
   /** P1-4：【上一轮决策与计划状态】 */
   plan?: string
   /** P1-7：【外盘与大宗】只读事实 */
@@ -80,6 +84,7 @@ export function decisionProblems(decision: PrismDecision | null): string[] {
   if (decision.orders.length === 0) {
     if (!/买|加仓|建仓/.test(note)) bad.push('orders=[] 但 note 未说明不买/不加仓')
     if (!/卖|减仓|清仓|止损/.test(note)) bad.push('orders=[] 但 note 未说明不卖/减仓/止损')
+    if (decision.reasonCode === undefined || decision.reasonCode === null || decision.reasonCode === '') bad.push('orders=[] 但未给 reasonCode')
   }
   // P0-1：`totalPct === null` 是合法值（settings 未配置 maxPosPct ⇒ 引擎不按总仓裁剪），不再算空值
   if (decision.limits.singlePct === null) bad.push('limits 有空值')
@@ -108,6 +113,8 @@ const compileInput = (inputs: PrismInputs, withNews = true): string => {
     ...(inputs.round !== undefined && inputs.round.trim() !== '' ? [inputs.round] : []),
     ...(inputs.goal !== undefined && inputs.goal.trim() !== '' ? [inputs.goal] : []),
     ...(inputs.strategy !== undefined && inputs.strategy.trim() !== '' ? [inputs.strategy] : []),
+    ...(inputs.targetGap !== undefined && inputs.targetGap.trim() !== '' ? [inputs.targetGap] : []),
+    ...(inputs.reRisk !== undefined && inputs.reRisk.trim() !== '' ? [inputs.reRisk] : []),
     ...(inputs.plan !== undefined && inputs.plan.trim() !== '' ? [inputs.plan] : []),
     ...(inputs.macro !== undefined && inputs.macro.trim() !== '' ? [inputs.macro] : []),
     ...(inputs.style !== undefined && inputs.style.trim() !== '' ? [inputs.style] : []),

@@ -555,8 +555,39 @@ export function parseDecisionDetailed(text: string | null): { decision: PrismDec
         breadth: typeof x['breadth'] === 'number' && Number.isFinite(x['breadth']) ? x['breadth'] : null,
         action: typeof x['action'] === 'string' ? x['action'].trim() : '',
         reason: typeof x['reason'] === 'string' ? x['reason'].trim() : '',
+        trigger: typeof x['trigger'] === 'string' ? x['trigger'].trim() : null,
+        invalid: typeof x['invalid'] === 'string' ? x['invalid'].trim() : null,
+        expire: typeof x['expire'] === 'string' ? x['expire'].trim() : null,
       }))
       .filter((x) => x.group !== '' && x.action !== '')
+    const targetsField = raw['targets']
+    const targetsRaw = Array.isArray(targetsField) ? targetsField : []
+    if (targetsField !== undefined && targetsField !== null && !Array.isArray(targetsField)) shapeErrors.push(`targets 不是数组（实际 ${typeof targetsField}）`)
+    const targets = targetsRaw
+      .filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object')
+      .map((x) => ({
+        secid: typeof x['secid'] === 'string' ? x['secid'] : '',
+        targetPct: Number(x['targetPct']),
+        kind: typeof x['kind'] === 'string' ? x['kind'] : undefined,
+        reason: typeof x['reason'] === 'string' ? x['reason'] : undefined,
+      }))
+      .filter((x) => /^[0-9]{1,3}\.[A-Za-z0-9]+$/.test(x.secid) && Number.isFinite(x.targetPct) && x.targetPct >= 0 && x.targetPct <= 100)
+    const watchField = raw['watchPlans']
+    const watchRaw = Array.isArray(watchField) ? watchField : []
+    if (watchField !== undefined && watchField !== null && !Array.isArray(watchField)) shapeErrors.push(`watchPlans 不是数组（实际 ${typeof watchField}）`)
+    const watchPlans = watchRaw
+      .filter((x): x is Record<string, unknown> => x !== null && typeof x === 'object')
+      .map((x) => ({
+        secid: typeof x['secid'] === 'string' ? x['secid'] : '',
+        side: (x['side'] === 'sell' ? 'sell' : 'buy') as 'buy' | 'sell',
+        triggerPrice: Number(x['triggerPrice']),
+        shares: Math.round(Number(x['shares'])),
+        expireAt: typeof x['expireAt'] === 'string' ? x['expireAt'] : null,
+        invalid: typeof x['invalid'] === 'string' ? x['invalid'] : null,
+        reason: typeof x['reason'] === 'string' ? x['reason'] : null,
+      }))
+      .filter((x) => /^[0-9]{1,3}\.[A-Za-z0-9]+$/.test(x.secid) && x.triggerPrice > 0 && x.shares > 0)
+    const reasonCode = typeof raw['reasonCode'] === 'string' && raw['reasonCode'].trim() !== '' ? raw['reasonCode'].trim() : null
     const tPlansField = raw['tPlans']
     const tPlansRaw = Array.isArray(tPlansField) ? tPlansField : []
     if (tPlansField !== undefined && tPlansField !== null && !Array.isArray(tPlansField)) shapeErrors.push(`tPlans 不是数组（实际 ${typeof tPlansField}）`)
@@ -595,6 +626,9 @@ export function parseDecisionDetailed(text: string | null): { decision: PrismDec
       cancel,
       ...(tPlans.length === 0 ? {} : { tPlans }),
       ...(candidateScan.length === 0 ? {} : { candidateScan }),
+      ...(targets.length === 0 ? {} : { targets }),
+      ...(reasonCode === null ? {} : { reasonCode }),
+      ...(watchPlans.length === 0 ? {} : { watchPlans }),
       rejects: [],
       parseError,
     }

@@ -23,6 +23,7 @@ import {
   type PrismNewsStatus,
   type PrismRun,
   type PrismSettings,
+  type PrismTarget,
 } from '../shared/prism.ts'
 import { dataHome } from './store.ts'
 import { readJsonForUpdate, updateJsonLocked } from './lock.ts'
@@ -99,6 +100,7 @@ export class PrismStore {
   private autoTValue: AutoTFile = { plans: [], trades: [], results: [] }
   private planStateValue: PrismPlanState | null = null
   private reviewsValue: PrismReviewRec[] = []
+  private targetsValue: PrismTarget[] = []
   private initialized = false
 
   constructor(dir = dataHome()) {
@@ -117,6 +119,7 @@ export class PrismStore {
     await this.loadNews()
     await this.loadRuns()
     await this.loadAutoT()
+    await this.loadTargets()
     try {
       this.skeletonValue = await readFile(this.pathOf('prism-skeleton.md'), 'utf8')
     } catch (error) {
@@ -458,6 +461,42 @@ export class PrismStore {
 
   runs(): PrismRun[] {
     return this.runsValue.slice()
+  }
+
+  /** 智能体给出的目标仓位（按 secid 合并；只保留最近 200 条） */
+  targets(): PrismTarget[] { return this.targetsValue.slice() }
+
+  async saveTargets(next: Array<{ secid: string; targetPct: number; kind?: string; reason?: string; name?: string }>): Promise<void> {
+    if (next.length === 0) return
+    const now = Date.now()
+    const map = new Map<string, PrismTarget>(this.targetsValue.map((t) => [t.secid, t]))
+    for (const t of next) {
+      if (!/^\d{1,3}\.[A-Za-z0-9]+$/.test(t.secid) || !Number.isFinite(t.targetPct) || t.targetPct < 0 || t.targetPct > 100) continue
+      const prev = map.get(t.secid)
+      map.set(t.secid, {
+        secid: t.secid,
+        name: t.name ?? prev?.name ?? t.secid,
+        kind: t.kind ?? prev?.kind ?? '未分类',
+        targetPct: Math.round(t.targetPct * 100) / 100,
+        reason: t.reason ?? prev?.reason ?? '',
+        updatedAt: now,
+        source: 'agent' as const,
+      })
+    }
+    this.targetsValue = [...map.values()].slice(-200)
+    await updateJsonLocked(this.pathOf('prism-targets.json'), () => ({ v: 1, targets: this.targetsValue })).catch((error) => {
+      this.guard.markUnreadable(this.pathOf('prism-targets.json'), error)
+    })
+  }
+
+  private async loadTargets(): Promise<void> {
+    const disk = await this.loadJson<{ targets?: unknown }>('prism-targets.json')
+    if (disk === null || !Array.isArray(disk.targets)) return
+    this.targetsValue = disk.targets.filter((x): x is PrismTarget => {
+      if (x === null || typeof x !== 'object') return false
+      const r = x as Record<string, unknown>
+      return typeof r['secid'] === 'string' && typeof r['targetPct'] === 'number' && Number.isFinite(r['targetPct'])
+    }).map((x): PrismTarget => ({ ...x, source: x.source === 'user' ? 'user' : 'agent' })).slice(-200)
   }
 
   private archivePath(): string { return this.pathOf('prism-runs-archive.jsonl') }

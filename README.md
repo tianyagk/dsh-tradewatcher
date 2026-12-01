@@ -213,6 +213,7 @@ bash scripts/install.sh
 | `~/.dsh/dsh-tradewatcher/prism-autot.json` | 自动做T 账本：`{plans, trades, results}`；只存计划/成交腿/结算（成交金额仍以 `prism-orders.json` 的 fills 为准），与主三账本分开，失败不影响主账 |
 | `~/.dsh/dsh-tradewatcher/prism-plan.json` | 棱镜上一轮 PlanState：`{day, updatedAt, roundType, note, mainOrderIds, tPlanPairIds}`；供下一轮提示词回灌，跨重启保留；只做事实记录，不参与撮合 |
 | `~/.dsh/dsh-tradewatcher/prism-runs-archive.jsonl` | 棱镜完整决策归档（每轮一行完整 run，含 reports/decision/placement）；`prism-runs.json` 只留最近 20 条用于实时展示，超出部分进本文件；16:00 复盘从这里读近 3 个交易日 |
+| `~/.dsh/dsh-tradewatcher/prism-targets.json` | 棱镜智能体给出的目标仓位（按 secid 合并）：`{secid,name,kind,targetPct,reason,updatedAt,source}`；目标由模型结合信息判断，不是固定模板 |
 | `~/.dsh/dsh-tradewatcher/prism-reviews.json` | 16:00 收盘复盘结果（最近 60 天）：`{day, at, summary, error, skeletonBefore, skeletonAfter, model}`；供次日回看与用户抄送 |
 | `~/.dsh/dsh-tradewatcher/prism-equity.json` | 棱镜每日净值曲线（一天一点）：`{points:[{day,equity,cash,positionsValue,realized,unrealized,at}]}` |
 | `~/.dsh/dsh-tradewatcher/global-flow.json` | 工具箱「全球资金流蛋糕模型」的每日份额快照：一天一条、保留 90 天（一天 ≈ 0.9KB）；**成分一变，旧快照整份作废并留痕**，不与新成分混用 |

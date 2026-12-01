@@ -556,20 +556,20 @@ export async function autoTContextOf(deps: PrismRouteDeps, account: PrismAccount
 function strategyRowOf(name: string, group: string): { kind: string; target: string; playbook: string } {
   if (name.includes('长鑫')) return {
     kind: '指数纳入事件',
-    target: '大仓位（具体比例未配置，按单票上限 30% 内分批）',
+    target: '由智能体按信息判断',
     playbook: '12 月指数纳入前择时低位分批补充；不追高、不在单日脉冲打满；事件兑现前保留底仓，事件后按利好兑现节奏评估',
   }
   if (name.includes('招商轮船')) return {
     kind: '周期长持',
-    target: '逐步恢复历史仓位（具体比例未配置）',
+    target: '由智能体按信息判断',
     playbook: '等 2027Q1 财报验证；底仓不动，区间反复做 T 降本；每次 T 不超过计划量 1/3，不用 T 改变长期方向',
   }
-  if (/红利增长|价值投资|长期投资/.test(group)) return { kind: '价值/红利长持', target: '按配置', playbook: '低波底仓，跌了按正超额补、涨到拥挤再平衡；不追题材' }
-  if (group === 'VLCC') return { kind: '周期长持', target: '按配置', playbook: '等运价/季报验证，底仓+区间 T，不在运价脉冲顶部加仓' }
-  if (/机器人|光模块|英伟达链|华为昇腾|国产链|国产半导体|消费电子|MLCC/.test(group)) return { kind: '题材成长', target: '按配置', playbook: '位置/拥挤度决定节奏，L2 确认才加；强势但拥挤只观察，回撤再评估' }
-  if (group === '创新药') return { kind: '事件成长', target: '按配置', playbook: '等临床/审批催化，分批，不在单一消息日追高' }
-  if (/游戏|影视传媒/.test(group)) return { kind: '题材短线', target: '轻仓', playbook: '只做有催化的强势段，跌破关键位退出，不长期补跌' }
-  return { kind: '观察', target: '—', playbook: '按大盘风格与个股相对强弱决定，不套用长鑫/招商轮船模板' }
+  if (/红利增长|价值投资|长期投资/.test(group)) return { kind: '价值/红利长持', target: '由智能体按信息判断', playbook: '低波底仓，跌了按正超额补、涨到拥挤再平衡；不追题材' }
+  if (group === 'VLCC') return { kind: '周期长持', target: '由智能体按信息判断', playbook: '等运价/季报验证，底仓+区间 T，不在运价脉冲顶部加仓' }
+  if (/机器人|光模块|英伟达链|华为昇腾|国产链|国产半导体|消费电子|MLCC/.test(group)) return { kind: '题材成长', target: '由智能体按信息判断', playbook: '位置/拥挤度决定节奏，L2 确认才加；强势但拥挤只观察，回撤再评估' }
+  if (group === '创新药') return { kind: '事件成长', target: '由智能体按信息判断', playbook: '等临床/审批催化，分批，不在单一消息日追高' }
+  if (/游戏|影视传媒/.test(group)) return { kind: '题材短线', target: '由智能体按信息判断', playbook: '只做有催化的强势段，跌破关键位退出，不长期补跌' }
+  return { kind: '观察', target: '由智能体按信息判断', playbook: '按大盘风格与个股相对强弱决定，不套用长鑫/招商轮船模板' }
 }
 
 function strategyContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: string; name: string }>): string {
@@ -577,18 +577,61 @@ function strategyContextOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: s
   const groupOf = new Map<string, string>()
   for (const g of data.groups) for (const i of data.items) if (i.groupId === g.id) groupOf.set(i.secid, g.name)
   const held = new Set(deps.trading.account().positions.map((p) => p.secid))
+  const targets = new Map(deps.store.targets().map((t) => [t.secid, t]))
   const rows: string[] = []
   for (const p of deps.trading.account().positions) {
     const r = strategyRowOf(p.name, groupOf.get(p.secid) ?? '')
-    rows.push(`- ${p.name}（${p.secid}，持仓）：${r.kind}；目标 ${r.target}；${r.playbook}`)
+    const t = targets.get(p.secid)
+    rows.push(`- ${p.name}（${p.secid}，持仓）：${r.kind}；目标 ${t === undefined ? '待本轮智能体制定' : `${t.targetPct.toFixed(2)}%`}；${r.playbook}`)
   }
   for (const w of watch) {
     if (held.has(w.secid)) continue
     if (!/长鑫|招商轮船/.test(w.name)) continue
     const r = strategyRowOf(w.name, groupOf.get(w.secid) ?? '')
-    rows.push(`- ${w.name}（${w.secid}，自选）：${r.kind}；目标 ${r.target}；${r.playbook}`)
+    const t = targets.get(w.secid)
+    rows.push(`- ${w.name}（${w.secid}，自选）：${r.kind}；目标 ${t === undefined ? '待本轮智能体制定' : `${t.targetPct.toFixed(2)}%`}；${r.playbook}`)
   }
   return ['【策略表（按标的类型，不套同一模板）】', ...rows].join('\n')
+}
+
+/** 目标与缺口：把“目标仓位”变成可计算的缺口；现金拖累方程每轮注入 */
+function targetGapContextOf(
+  account: PrismAccount,
+  quotes: Record<string, { price?: number | null } | undefined>,
+  targets: ReadonlyArray<{ secid: string; name?: string; targetPct: number; kind?: string }>,
+  settings: { minCashPct?: number | null },
+): string {
+  const priceOf = (secid: string): number | null => {
+    const p = quotes[secid]?.price
+    return typeof p === 'number' && Number.isFinite(p) && p > 0 ? p : null
+  }
+  const valueOf = (p: { secid: string; qty: number; cost: number }): number => p.qty * (priceOf(p.secid) ?? p.cost)
+  const positionsValue = account.positions.reduce((sum, p) => sum + valueOf(p), 0)
+  const total = account.cash + positionsValue
+  const bySecid = new Map(targets.map((t) => [t.secid, t]))
+  const rows: string[] = []
+  for (const p of account.positions) {
+    const t = bySecid.get(p.secid)
+    const weight = total > 0 ? (valueOf(p) / total) * 100 : 0
+    if (t === undefined) rows.push(`- ${p.name}（${p.secid}）：当前 ${weight.toFixed(2)}%；目标 待本轮制定`)
+    else rows.push(`- ${p.name}（${p.secid}）：当前 ${weight.toFixed(2)}%；目标 ${t.targetPct.toFixed(2)}%；缺口 ${(t.targetPct - weight).toFixed(2)}pct`)
+  }
+  for (const t of targets) {
+    if (account.positions.some((p) => p.secid === t.secid)) continue
+    rows.push(`- ${t.name ?? t.secid}（${t.secid}）：当前 0.00%；目标 ${t.targetPct.toFixed(2)}%；缺口 +${t.targetPct.toFixed(2)}pct`)
+  }
+  const cashPct = total > 0 ? (account.cash / total) * 100 : 0
+  const riskPct = Math.max(0, 100 - cashPct)
+  const monthly = 1.5
+  const required = riskPct > 0 ? monthly / (riskPct / 100) : null
+  const targetCash = Math.max(typeof settings.minCashPct === 'number' ? settings.minCashPct : 0, 8)
+  const deployable = Math.max(0, cashPct - targetCash)
+  return [
+    '【目标与缺口（引擎算数，目标由智能体制定）】',
+    ...(rows.length === 0 ? ['- 尚未有目标仓位；本轮必须在 targets 中给出持仓/拟操作标的的目标。'] : rows),
+    `现金 ${cashPct.toFixed(2)}%，风险资产 ${riskPct.toFixed(2)}%；月度目标 +${monthly.toFixed(1)}% 对应风险资产需 +${required === null ? '—' : `${required.toFixed(2)}%`}/月。`,
+    `目标现金下限 ${targetCash.toFixed(1)}%；可部署 ${deployable.toFixed(2)}pct；按每周部署 25% 约 ${(deployable * 0.25).toFixed(2)}pct/周。`,
+  ].join('\n')
 }
 
 /** 市场风格代理（R-风格）：用持仓宽基 ETF 与自选分组的中位 5 日动量做比较；不是全市场口径 */
@@ -721,7 +764,7 @@ async function factorsCachedOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ seci
   const f = (v: unknown, d = 2): string => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—')
   const text = ['【因子表（PIT：日线只用已完成 bar、前复权；日内为持仓实时；收益/波动为 %）】', ...rows.map((r) => {
     if (r['missing'] != null) return `- ${String(r['name'])}（${String(r['secid'])}）：—（${String(r['missing'])}）`
-    const base = `- ${String(r['name'])}（${String(r['secid'])}）：收 ${f(r['lastClose'])}；ATR ${f(r['atrPct'])}%/分位 ${f(r['atrRank120'], 0)}；日均振幅 ${f(r['amp20Pct'])}%；MA20偏离 ${f(r['distMa20Pct'])}%/MA60偏离 ${f(r['distMa60Pct'])}%；RSI ${f(r['rsi14'], 0)}；20日位置 ${f(r['pos20'], 0)}；5/20/60日 ${f(r['ret5'])}/${f(r['ret20'])}/${f(r['ret60'])}%；趋势效率 ${f(r['eff20'], 0)}`
+    const base = `- ${String(r['name'])}（${String(r['secid'])}）：收 ${f(r['lastClose'])}；ATR ${f(r['atrPct'])}%/分位 ${f(r['atrRank120'], 0)}；日均振幅 ${f(r['amp20Pct'])}%；MA20偏离 ${f(r['distMa20Pct'])}%/MA60偏离 ${f(r['distMa60Pct'])}%；RSI ${f(r['rsi14'], 0)}；20日位置 ${f(r['pos20'], 0)}；52周位置 ${f(r['pos52'], 0)}（距高 ${f(r['dist52High'], 0)}%）；5/20/60日 ${f(r['ret5'])}/${f(r['ret20'])}/${f(r['ret60'])}%；趋势效率 ${f(r['eff20'], 0)}`
     const extra = [
       r['vwapDevPct'] !== null && r['vwapDevPct'] !== undefined ? `VWAP偏离 ${f(r['vwapDevPct'])}%` : null,
       r['posDay'] !== null && r['posDay'] !== undefined ? `当日位置 ${f(r['posDay'], 0)}` : null,
@@ -734,6 +777,26 @@ async function factorsCachedOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ seci
     return extra.length > 0 ? `${base}；${extra.join('；')}` : base
   })].join('\n')
   return text
+}
+
+/** 回撤闸门复位后的再风险提示：防止“降仓棘轮”把一次减仓变成永久低仓 */
+function reRiskContextOf(deps: PrismRouteDeps): string {
+  const st = deps.store.settings()
+  const prev = deps.store.runs().at(-1)?.drawdown ?? null
+  if (prev?.triggered !== true) return ''
+  const g = drawdownGateOf(deps.trading.equity(), prev, Date.now(), {
+    dailyLimitPct: typeof st.maxDDPct === 'number' ? st.maxDDPct : 3,
+    cumulativeLimitPct: typeof st.maxCumDDPct === 'number' ? st.maxCumDDPct : 10,
+    baseAt: st.gateBaseAt,
+  })
+  if (g.triggered) return ''
+  const eq = deps.trading.equity().at(-1)
+  const cashPct = eq === undefined || eq.equity <= 0 ? null : (deps.trading.account().cash / eq.equity) * 100
+  return [
+    '【再风险（闸门刚复位）】',
+    `上一轮回撤闸门曾触发并压过总仓；现在状态为「${g.status}」，目标总仓 ${g.targetTotalPct}%、现金下限 ${g.cashMinPct}%。`,
+    `当前现金 ${cashPct === null ? '—' : `${cashPct.toFixed(2)}%`}。不得把上一轮的 40% 当成新常态；按【目标与缺口】分 3 批恢复，先给至少一条带触发价/时间兜底的再风险计划。`,
+  ].join('\n')
 }
 
 export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<PrismInputs> => {
@@ -820,6 +883,8 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
     limits: limitsTextOf(deps.store.settings()),
     goal: goalsTextOf(),
     strategy: strategyContextOf(deps, watch),
+    targetGap: targetGapContextOf(account, quotes, deps.store.targets(), settingsNow),
+    reRisk: reRiskContextOf(deps),
     autoT: await autoTContextOf(deps, account).catch(() => '【自动做T·可计划标的】\n—（ATR/振幅取数失败，本轮不要给 tPlans）'),
     drawdown: (() => {
       const st = deps.store.settings()
@@ -1261,6 +1326,11 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
     return run
   }
   const account = deps.trading.account()
+  // 目标仓位由智能体给出：只在每轮接受一次，持久化后用于下一轮缺口计算
+  if ((run.decision.targets ?? []).length > 0) {
+    const names = new Map<string, string>([...account.positions.map((p) => [p.secid, p.name] as const), ...deps.data.watchData().items.map((w) => [w.secid, w.name] as const)])
+    await deps.store.saveTargets((run.decision.targets ?? []).map((t) => ({ ...t, name: names.get(t.secid) }))).catch(() => undefined)
+  }
   // P0-10：候选池白名单闸（持仓 + 可交易自选）。池外委托在这里就被拒并留原因，
   // 不进入后面的裁剪/费用闸/撮合（提示词只是第一道，引擎闸门才是执行点）。
   const pool = candidatePoolOf(account.positions, deps.data.watchData().items)

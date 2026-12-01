@@ -354,12 +354,29 @@ export interface PrismClampSkip {
   reason: string
 }
 
+export interface PrismTarget {
+  secid: string
+  name: string
+  kind: string
+  /** 目标仓位（占总资产 %）；由棱镜智能体根据信息判断，不是固定模板 */
+  targetPct: number
+  reason: string
+  updatedAt: number
+  source: 'agent' | 'user'
+}
+
 export interface PrismDecision {
   limits: { singlePct: number | null; totalPct: number | null; note: string | null; byIndustry?: PrismIndustryLimits }
   /** 本轮决策理由（一句话；orders 为空也必须给） */
   note?: string | null
   /** 逐组候选扫描（可选；≥3 只的自选组都应覆盖） */
-  candidateScan?: Array<{ group: string; ret5?: number | null; breadth?: number | null; action: string; reason: string }>
+  candidateScan?: Array<{ group: string; ret5?: number | null; breadth?: number | null; action: string; reason: string; trigger?: string | null; invalid?: string | null; expire?: string | null }>
+  /** 本轮智能体给出的目标仓位（按标的自定义） */
+  targets?: Array<{ secid: string; targetPct: number; kind?: string; reason?: string }>
+  /** 空单原因码（NO_TRIGGER_HIT/EVENT_PENDING/DATA_MISSING/THESIS_INVALID/GATE） */
+  reasonCode?: string | null
+  /** 条件触发计划：不立即下单，满足触发价后由下一轮/引擎评估 */
+  watchPlans?: Array<{ secid: string; side: 'buy' | 'sell'; triggerPrice: number; shares: number; expireAt?: string | null; invalid?: string | null; reason?: string | null }>
   orders: Array<{ secid: string; side: 'buy' | 'sell'; price: number; shares: number; reason: string }>
   cancel: string[]
   /** v0.241.0：自动做T 计划（不占 orders；由引擎转成配对挂单） */
