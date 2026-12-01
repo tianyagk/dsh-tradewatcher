@@ -11,6 +11,13 @@
 
 ---
 
+## v0.265.1 — watchPlans 必须带 targets
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `decisionProblems` 新增：watchPlans 里的 secid 若不在 targets 中，记问题；
+- 防止条件计划没有目标仓位、无法计算缺口。
+
 ## v0.265.0 — 分层策略 P0：目标仓位、缺口、再风险
 
 `npm run check` 全量 + build 73 + `tsc` 0。

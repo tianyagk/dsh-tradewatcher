@@ -88,6 +88,9 @@ export function decisionProblems(decision: PrismDecision | null): string[] {
   }
   // P0-1：`totalPct === null` 是合法值（settings 未配置 maxPosPct ⇒ 引擎不按总仓裁剪），不再算空值
   if (decision.limits.singlePct === null) bad.push('limits 有空值')
+  const targetIds = new Set((decision.targets ?? []).map((t) => t.secid))
+  const missingTargets = [...new Set((decision.watchPlans ?? []).map((p) => p.secid).filter((secid) => !targetIds.has(secid)))]
+  if (missingTargets.length > 0) bad.push(`watchPlans 缺少 targets：${missingTargets.join('、')}`)
   return bad
 }
 
