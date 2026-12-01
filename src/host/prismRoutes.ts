@@ -859,7 +859,8 @@ export const prismInputsOf = async (deps: PrismRouteDeps, slot = ''): Promise<Pr
   const priorPlan = deps.store.planState()
   const planText = priorPlan === null || priorPlan.day !== dayOf(nowMs)
     ? '【上一轮决策与计划状态】—（今日上一轮无记录）'
-    : `【上一轮决策与计划状态】${priorPlan.roundType} · ${priorPlan.tPlanPairIds.length} 条 T 计划 · ${priorPlan.mainOrderIds.length} 笔主单${priorPlan.note === null ? '' : `；上轮 note：${priorPlan.note}`}。失败原因只作事实，本轮独立判断。`
+    : `【上一轮决策与计划状态】${priorPlan.roundType} · ${priorPlan.tPlanPairIds.length} 条 T 计划 · ${priorPlan.mainOrderIds.length} 笔主单 · ${(priorPlan.watchPlans ?? []).length} 条条件计划${priorPlan.note === null ? '' : `；上轮 note：${priorPlan.note}`}。失败原因只作事实，本轮独立判断。`
+      + ((priorPlan.watchPlans ?? []).length === 0 ? '' : `\n条件计划：${(priorPlan.watchPlans ?? []).map((p) => `${p.secid} ${p.side} ${p.shares}@${p.triggerPrice}${p.expireAt ? `（到期 ${p.expireAt}）` : ''}`).join('；')}`)
   const hm = hhmmOf(nowMs)
   const mins = Number(hm.slice(0, 2)) * 60 + Number(hm.slice(3, 5))
   const closeMins = mins < 11 * 60 + 30 ? 11 * 60 + 30 : mins < 13 * 60 ? 13 * 60 : 15 * 60
@@ -1314,6 +1315,27 @@ export async function runPrismReview(deps: PrismRouteDeps): Promise<{ ok: boolea
   }
 }
 
+/** 条件计划触发：只把已到价/未过期的 watchPlans 转成本轮 orders，其余保留；不提前猜触发 */
+export function triggerWatchPlans(
+  decision: PrismDecision,
+  quotes: Record<string, QuoteLite>,
+  today: string,
+): PrismDecision {
+  const plans = decision.watchPlans ?? []
+  if (plans.length === 0) return decision
+  const kept: NonNullable<PrismDecision['watchPlans']> = []
+  const triggered: PrismDecision['orders'] = []
+  for (const p of plans) {
+    if (typeof p.expireAt === 'string' && p.expireAt !== '' && p.expireAt < today) continue
+    const q = quotes[p.secid]
+    const px = typeof q?.price === 'number' && q.price > 0 ? q.price : null
+    const hit = px !== null && (p.side === 'buy' ? px <= p.triggerPrice : px >= p.triggerPrice)
+    if (!hit) { kept.push(p); continue }
+    triggered.push({ secid: p.secid, side: p.side, price: p.triggerPrice, shares: p.shares, reason: `条件计划触发：${p.reason ?? '到价'}` })
+  }
+  return { ...decision, orders: [...decision.orders, ...triggered], ...(kept.length === 0 ? { watchPlans: [] } : { watchPlans: kept }) }
+}
+
 export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promise<Awaited<ReturnType<typeof runPrismAnalysis>>> {
   // P0-2：账本读不到时，连研判落单都不许开始（先给明确的 400，而不是跑完 LLM 再报错）
   deps.trading.assertWritable('棱镜研判落单')
@@ -1330,6 +1352,12 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   if ((run.decision.targets ?? []).length > 0) {
     const names = new Map<string, string>([...account.positions.map((p) => [p.secid, p.name] as const), ...deps.data.watchData().items.map((w) => [w.secid, w.name] as const)])
     await deps.store.saveTargets((run.decision.targets ?? []).map((t) => ({ ...t, name: names.get(t.secid) }))).catch(() => undefined)
+  }
+  // 条件计划先到价转换：未触发的继续保留，触发后才进入真实委托闸门
+  const watchSecids = (run.decision.watchPlans ?? []).map((p) => p.secid)
+  if (watchSecids.length > 0) {
+    const planQuotes = await quoteLiteOf(deps, watchSecids)
+    run.decision = triggerWatchPlans(run.decision, planQuotes, dayOf(now()))
   }
   // P0-10：候选池白名单闸（持仓 + 可交易自选）。池外委托在这里就被拒并留原因，
   // 不进入后面的裁剪/费用闸/撮合（提示词只是第一道，引擎闸门才是执行点）。

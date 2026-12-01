@@ -11,6 +11,15 @@
 
 ---
 
+## v0.266.0 — 条件计划到价转真实委托
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- `watchPlans` 不再只展示：每轮先取行情判断买价≤触发价/卖价≥触发价，触发后转成 `orders`，再走候选池/费用/回撤/预算全部闸门；
+- 未触发/未过期计划保留，过期计划丢弃；触发后的计划从 `watchPlans` 移除，避免重复下单；
+- `prism-plan.json` 持久化 `watchPlans`，下一轮提示词回灌条件计划；
+- 触发转换是纯函数 `triggerWatchPlans()`。
+
 ## v0.265.2 — 决策流按板块列表展示
 
 `npm run check` 全量 + build 73 + `tsc` 0。

@@ -87,6 +87,7 @@ export interface PrismPlanState {
   note: string | null
   mainOrderIds: string[]
   tPlanPairIds: string[]
+  watchPlans?: Array<{ secid: string; side: 'buy' | 'sell'; triggerPrice: number; shares: number; expireAt?: string | null; invalid?: string | null; reason?: string | null }>
 }
 
 export class PrismStore {
@@ -261,6 +262,7 @@ export class PrismStore {
           note: typeof p['note'] === 'string' ? p['note'] : null,
           mainOrderIds: Array.isArray(p['mainOrderIds']) ? p['mainOrderIds'].filter((x): x is string => typeof x === 'string') : [],
           tPlanPairIds: Array.isArray(p['tPlanPairIds']) ? p['tPlanPairIds'].filter((x): x is string => typeof x === 'string') : [],
+          ...(Array.isArray(p['watchPlans']) ? { watchPlans: p['watchPlans'] as NonNullable<PrismPlanState['watchPlans']> } : {}),
         }
       }
     }
