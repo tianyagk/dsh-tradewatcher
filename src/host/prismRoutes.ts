@@ -16,7 +16,7 @@ import type { AutoTFile, AutoTPlanRec, AutoTResultRec, PrismStore } from './pris
 import { COMMISSION_MIN, COMMISSION_RATE, DEFAULT_MAX_POS_PCT, TRANSFER_RATE, LedgerUnreadableError, PrismTradingStore, applyFeeCorrection, avgCostFromHistory, feesOf, clampDecision, copyAtCost, dayStartMismatchOf, equityPointOf, isEtfName, matchTick, placeDecision, productKeyOf, realizedFromIdentity, rebuildFromOrders, upsertEquity, type QuoteLite } from './prismAccount.ts'
 import { dataHome, type DataStore } from './store.ts'
 import type { PrismAccount, PrismDecision, PrismFill, PrismOrder, PrismRun, PrismSettings, PrismState } from '../shared/prism.ts'
-import { PRISM_INTERVAL_OPTIONS, PRISM_MAX_TIMES, PRISM_SKELETON_MAX, PRISM_TARGETS } from '../shared/prism.ts'
+import { PRISM_INTERVAL_OPTIONS, PRISM_MAX_TIMES, PRISM_ORDER_SIZE, PRISM_SKELETON_MAX, PRISM_TARGETS } from '../shared/prism.ts'
 import { applyPriceCorrection } from './prismCorrection.ts'
 import { indexTechTextOf } from './indexTech.ts'
 import { candidatesTextOf, type CandidateInput } from './candidateStats.ts'
@@ -461,6 +461,8 @@ export function goalsTextOf(): string {
 export function limitsTextOf(settings: {
   perStockPct?: number | null; stopLossPct?: number | null; perOrderYuan?: number | null
   maxPosPct?: number | null; maxDDPct?: number | null; minCashPct?: number | null
+  minOrderYuan?: number | null; regularOrderMinYuan?: number | null; regularOrderMaxYuan?: number | null
+  coreOrderMinYuan?: number | null; coreOrderMaxYuan?: number | null
   industryLimits?: Record<string, number>
 }): string {
   const pct = (v: number | null | undefined): string => (typeof v === 'number' ? `${v}%` : '未设置')
@@ -473,6 +475,7 @@ export function limitsTextOf(settings: {
     `单票上限：${pct(settings.perStockPct)}（limits.singlePct 必须填这个值）`,
     `单票止损线：${pct(settings.stopLossPct)}`,
     `单笔金额上限：${yuan(settings.perOrderYuan)}`,
+    `单笔金额分层：最低 ${yuan(settings.minOrderYuan ?? PRISM_ORDER_SIZE.minYuan)}；常规建仓 ${yuan(settings.regularOrderMinYuan ?? PRISM_ORDER_SIZE.regularMinYuan)}–${yuan(settings.regularOrderMaxYuan ?? PRISM_ORDER_SIZE.regularMaxYuan)}；核心标的 ${yuan(settings.coreOrderMinYuan ?? PRISM_ORDER_SIZE.coreMinYuan)}–${yuan(settings.coreOrderMaxYuan ?? PRISM_ORDER_SIZE.coreMaxYuan)}`,
     `最大总仓位：${typeof settings.maxPosPct === 'number' ? `${settings.maxPosPct}%（用户配置）` : `${DEFAULT_MAX_POS_PCT}%（默认值；maxPosPct 未设置）`}（limits.totalPct 回显该值；引擎按此裁剪）`,
     `日回撤熔断：${pct(settings.maxDDPct)}`,
     `最低现金留存：${pct(settings.minCashPct)}（引擎已从「可买额度」里扣掉，不得再加回）`,
@@ -1189,7 +1192,7 @@ async function placeAutoTPairs(deps: PrismRouteDeps, run: PrismRun): Promise<voi
 
 /** 主决策费用门槛：少而准确——成交额 ≥5000 元且单边费用 ≤0.2%，否则拒绝并留原因。
  *  例外：卖出后清仓（shares ≥ 持仓）或持仓本身 <100 股碎股 ⇒ 豁免，避免零股永远卖不掉。 */
-export function applyFeeGate(dec: PrismDecision, positions: ReadonlyArray<{ secid: string; qty: number }> = []): PrismDecision {
+export function applyFeeGate(dec: PrismDecision, positions: ReadonlyArray<{ secid: string; qty: number }> = [], minNotional = PRISM_ORDER_SIZE.minYuan): PrismDecision {
   const orders: PrismDecision['orders'] = []
   const rejects = [...dec.rejects]
   for (const o of dec.orders) {
@@ -1197,8 +1200,8 @@ export function applyFeeGate(dec: PrismDecision, positions: ReadonlyArray<{ seci
     const cleanup = o.side === 'sell' && pos !== undefined && pos.qty > 0 && (pos.qty < 100 || o.shares >= pos.qty)
     const notional = o.price * o.shares
     const fee = feesOf(o.side, o.price, o.shares).total
-    if (!cleanup && (notional < 5000 || fee > notional * 0.002)) {
-      rejects.push({ ...o, reason: `费用不经济：成交额 ${Math.round(notional)} 元，单边费用 ${fee.toFixed(2)} 元（要求 ≥5000 元且费用 ≤0.2%）` })
+    if (!cleanup && (notional < minNotional || fee > notional * 0.002)) {
+      rejects.push({ ...o, reason: `费用不经济：成交额 ${Math.round(notional)} 元，单边费用 ${fee.toFixed(2)} 元（要求 ≥${minNotional} 元且费用 ≤0.2%）` })
       continue
     }
     orders.push(o)

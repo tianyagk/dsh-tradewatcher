@@ -42,6 +42,14 @@ export interface PrismSettings {
   minCashPct?: number | null
   /** 累计回撤熔断%（v0.222.0；缺省 10，0 = 关闭该维度） */
   maxCumDDPct?: number | null
+  /** 单笔最低金额（元）；缺省 10000 */
+  minOrderYuan?: number | null
+  /** 常规建仓单笔下限/上限（元）；缺省 30000 / 50000 */
+  regularOrderMinYuan?: number | null
+  regularOrderMaxYuan?: number | null
+  /** 核心标的建仓单笔下限/上限（元）；缺省 50000 / 100000 */
+  coreOrderMinYuan?: number | null
+  coreOrderMaxYuan?: number | null
   /** 每轮动作预算（R-14）：新买入主单上限 / T 计划上限；缺省 4 / 2 */
   maxBuyOrdersPerRound?: number
   maxTPlansPerRound?: number
@@ -162,6 +170,15 @@ export const PRISM_TARGETS = {
   monthPct: 1.5,
   /** 年度最低目标（%） */
   yearPct: 18,
+} as const
+
+/** 单笔金额分层（用户设定；仅为提示词/费用闸门口径） */
+export const PRISM_ORDER_SIZE = {
+  minYuan: 10_000,
+  regularMinYuan: 30_000,
+  regularMaxYuan: 50_000,
+  coreMinYuan: 50_000,
+  coreMaxYuan: 100_000,
 } as const
 
 export const PRISM_DEFAULT_CAPITAL = 1_500_000

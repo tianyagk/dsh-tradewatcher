@@ -33,7 +33,7 @@ import { beijingIsoOf, dayOf, parseMarketStamp } from './time.ts'
 
 const DEFAULT_STATUS: PrismNewsStatus = { state: 'idle', pages: 0, lastSeenId: null, fetchedAt: null, reason: null, items: 0 }
 
-const defaultSettings = (): PrismSettings => ({ times: [...PRISM_DEFAULT_TIMES], intervalSec: PRISM_DEFAULT_INTERVAL_SEC, lastFired: {}, model: null, capital: PRISM_DEFAULT_CAPITAL, participationRate: 0.1, industryLimits: {}, maxBuyOrdersPerRound: 4, maxTPlansPerRound: 2 })
+const defaultSettings = (): PrismSettings => ({ times: [...PRISM_DEFAULT_TIMES], intervalSec: PRISM_DEFAULT_INTERVAL_SEC, lastFired: {}, model: null, capital: PRISM_DEFAULT_CAPITAL, participationRate: 0.1, industryLimits: {}, maxBuyOrdersPerRound: 4, maxTPlansPerRound: 2, minOrderYuan: 10_000, regularOrderMinYuan: 30_000, regularOrderMaxYuan: 50_000, coreOrderMinYuan: 50_000, coreOrderMaxYuan: 100_000 })
 
 /** 合法决策周期：只认 `PRISM_INTERVAL_OPTIONS`（300 / 600 / 1200 / 1800 / 3600）；其余（含旧文件缺字段、旧的 900）⇒ 600 */
 const intervalSecOf = (v: unknown): number => (
