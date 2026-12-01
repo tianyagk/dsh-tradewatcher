@@ -8,7 +8,7 @@ const ROUTES = readFileSync(new URL('./prismRoutes.ts', import.meta.url), 'utf8'
 test('① 路由有 cash 分支：非负校验 + runExclusive + saveAll', () => {
   const i = ROUTES.indexOf("action === 'cash'")
   assert.ok(i > 0, '缺少 action:cash')
-  const seg = ROUTES.slice(i, i + 1500)
+  const seg = ROUTES.slice(i, i + 2500)
   assert.match(seg, /Number\.isFinite\(cash\) \|\| cash < 0/)
   assert.match(seg, /runExclusive/)
   assert.match(seg, /saveAll\(\{ account: value/)

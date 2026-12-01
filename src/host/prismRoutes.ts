@@ -1951,7 +1951,11 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
               }
               // 本次编辑已同步资本 ⇒ 该 CASH 流水记入幂等账，reconcileFlows 不得再算一次
               const ledgerId = `C${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-              const value = markCashFlowsApplied(base, [ledgerId])
+              // 旧账本首次出现 cashFlowApplied：历史 CASH 已由旧路径计入资本 ⇒ 一并标记，避免之后预览把它们当待处理
+              const legacyIds = account.cashFlowApplied === undefined
+                ? previewCashFlows(readPrismLedger(deps.trading.dirOf()) as Parameters<typeof previewCashFlows>[0], [], dayOf(Date.now()), 5_000).rows.map((r) => r.id)
+                : []
+              const value = markCashFlowsApplied(base, [...legacyIds, ledgerId])
               await deps.trading.saveAll({ account: value, orders: deps.trading.orders(), fills: deps.trading.fills() })
               // 现金是账外注资/提取：必须留痕（审计 A5），否则净值凭空变化且无记录
               appendPrismLedger(deps.trading.dirOf(), {

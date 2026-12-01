@@ -218,3 +218,19 @@ test('⑧ 旧账本无 cashFlowApplied：默认不重算历史，显式 includeL
     assert.equal(trading.account().capital, 1_600_000)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
+
+test('⑨ 旧账本首次现金编辑：历史 CASH 一并记为已应用，后续 reconcile 不再重复', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'prismcf-cash-legacy-'))
+  try {
+    const store = new PrismStore(dir); const trading = new PrismTradingStore(dir)
+    await store.init(); await trading.init()
+    await trading.saveAccount(accountOf(), { explicitReset: true })
+    appendPrismLedger(dir, cashRow('old1', Date.now() - 86_400_000, 1_500_000, 1_600_000))
+    const res = await call(store, trading, 'POST', { action: 'cash', cash: 1_550_000 })
+    assert.equal(res['ok'], true)
+    assert.ok((trading.account().cashFlowApplied ?? []).includes('old1'), '历史 CASH 必须被标记，不能被后续 reconcile 重算')
+    const preview = await call(store, trading, 'POST', { action: 'reconcileFlows' })
+    assert.equal(preview['legacy'], false)
+    assert.equal(preview['pending']['count'], 0)
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
