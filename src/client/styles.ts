@@ -1104,6 +1104,11 @@ color-scheme:dark}
 .tw-ad-ver{font-size:12px;color:var(--tw-muted);font-variant-numeric:tabular-nums}
 .tw-ad-hint{margin-left:auto;font-size:12px;color:var(--tw-muted)}
 /* 人类主权区：琥珀描边 + 竖条（设计稿 .col-human） */
+.tw-ad-col-human{overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--tw-border-strong) transparent;scrollbar-gutter:stable;padding-right:2px}
+.tw-ad-col-human::-webkit-scrollbar{width:8px}
+.tw-ad-col-human::-webkit-scrollbar-thumb{background:var(--tw-border-strong);border-radius:4px}
+.tw-ad-col-human::-webkit-scrollbar-thumb:hover{background:var(--tw-muted)}
+.tw-ad-col-human::-webkit-scrollbar-track{background:transparent}
 .tw-ad-col-human .tw-ad-card{position:relative;border-color:rgba(240,169,59,.22)}
 .tw-ad-col-human .tw-ad-card::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:2px;border-radius:2px;background:linear-gradient(180deg,transparent,rgba(240,169,59,.75),transparent)}
 .tw-ad-col-human .tw-ad-card-head{border-bottom:1px solid rgba(240,169,59,.14);padding-bottom:6px}
