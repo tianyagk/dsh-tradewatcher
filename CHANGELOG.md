@@ -11,6 +11,14 @@
 
 ---
 
+## v0.268.3 — 窄屏左栏滚动修复
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- ≤1100px 断点原本把 `.tw-ad-col` 设为 `overflow:visible`，覆盖了左栏滚动条；
+- 为 `.tw-ad-col-human` 单独恢复 `overflow-y:auto`，并限制 `max-height:calc(100dvh - 160px)`；
+- 窄屏左栏可独立上下滚动，持仓明细/下方卡片不再被裁掉。
+
 ## v0.268.2 — 左栏显式纵向滚动条
 
 `npm run check` 全量 + build 73 + `tsc` 0。
