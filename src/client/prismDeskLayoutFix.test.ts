@@ -23,17 +23,17 @@ const blockOf = (selector: string): string => {
   return CSS.slice(at, end + 1)
 }
 
-test('① 左栏：列允许纵向滚动，持仓卡吃满剩余高度，列表内部滚动、footer 常驻', () => {
+test('① 左栏：整列纵向滚动；持仓列表自然展开，footer 常驻', () => {
   const col = blockOf('.tw-ad-col')
   assert.match(col, /overflow-y:auto/, '列必须可纵向滚动（overflow-y:auto）')
   assert.ok(!/overflow:hidden/.test(col), '不得再用 overflow:hidden 裁掉持仓卡底部')
-  const card = blockOf('.tw-ad-pos-card')
-  assert.match(card, /flex:1 1 auto/)
+  const card = blockOf('.tw-ad-col-human .tw-ad-pos-card')
+  assert.match(card, /flex:0 0 auto/)
   assert.match(card, /min-height:0/)
-  const list = blockOf('.tw-ad-pos-list')
-  assert.match(list, /flex:1 1 auto/)
-  assert.match(list, /min-height:0/)
-  assert.match(list, /overflow:auto/)
+  const list = blockOf('.tw-ad-col-human .tw-ad-pos-list')
+  assert.match(list, /flex:0 0 auto/)
+  assert.match(list, /max-height:none/)
+  assert.match(list, /overflow:visible/)
   assert.ok(!/max-height:46vh/.test(list), '桌面端不得再用 46vh 死高（8 行在 1700×1200 要能看到）')
   const foot = blockOf('.tw-ad-pos-foot')
   assert.match(foot, /flex:0 0 auto/, 'footer 不得被列表挤掉')
