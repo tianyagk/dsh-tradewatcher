@@ -1335,7 +1335,7 @@ color-scheme:dark}
 .tw-ad-acct-bar-row .pv{flex:0 0 auto;font-size:12px;color:var(--tw-dim);font-variant-numeric:tabular-nums}
 
 /* ── 右栏 · 持仓 / 挂单 ── */
-.tw-ad-panel{flex:1 1 auto;min-height:0;gap:0;padding:0}
+.tw-ad-panel{flex:0 0 auto;min-height:210px;gap:0;padding:0}
 .tw-ad-panel .tw-ad-card-head{padding:8px 10px;border-bottom:1px solid var(--tw-border)}
 /* 两个 tab 之间留 6px（点击区不粘连）；374px 栏宽下不换行 */
 .tw-ad-ptabs{display:flex;flex-wrap:nowrap;gap:6px;padding:2px;flex:0 0 auto;border-radius:6px;background:rgba(255,255,255,.028);border:1px solid var(--tw-border)}
@@ -1399,7 +1399,6 @@ color-scheme:dark}
 .tw-ad-daypct{font-size:12px;color:var(--tw-dim);margin-top:1px}
 .tw-ad-daycell.is-out{visibility:hidden}
 .tw-ad-daily-empty{font-size:12px;color:var(--tw-muted);margin-top:7px}
-.tw-ad-daily-legend{font-size:12px;color:var(--tw-muted);margin-top:7px}
 /* ── 底部状态条（28px）── */
 .tw-ad-sbar{display:flex;align-items:center;gap:12px;flex:0 0 auto;height:34px;min-height:34px;padding:0 14px;border-top:1px solid var(--tw-border);background:linear-gradient(180deg,var(--tw-card),var(--tw-bg));font-size:12px;color:var(--tw-muted);letter-spacing:.2px;overflow:visible}
 .tw-ad-sb-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;min-width:0}

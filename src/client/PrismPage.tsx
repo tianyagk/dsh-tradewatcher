@@ -1449,7 +1449,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
         }))),
       dailyCalendar.days === 0
         ? React.createElement('div', { className: 'tw-ad-daily-empty' }, '—（本月暂无净值点）')
-        : React.createElement('div', { className: 'tw-ad-daily-legend' }, '红盈 · 绿亏 · 越深幅度越大')))
+        : null))
   // ── 底部状态条（28px）：行情源 / 决策引擎 / T / 决策周期 / 约束版本 / 风控 ──
   // AUDIT-CLIENT-PERF P2-3：状态条里的 blockedTodayOf 要扫全部 runs/orders，整块只随回包/设置/周期重算
   const statusFacts = React.useMemo(() => statusFactsOf({
