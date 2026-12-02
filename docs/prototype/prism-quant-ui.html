@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>棱镜 · Quant Cockpit UI 设计稿</title>
+<style>
+  :root{
+    --bg:#08090b;--bg2:#0d0f12;--card:#101216;--card2:#15181d;--line:#23262d;--line2:#2d313a;
+    --text:#f2f3f5;--dim:#b8bec9;--muted:#7d8491;--faint:#545b67;
+    --accent:#e5a23b;--accent2:#6ea8ff;--accent3:#64d6b0;
+    --up:#ff5f6d;--down:#27a644;--warn:#f0b429;--danger:#ff5c5c;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+    --radius:10px;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:12px/1.45 var(--sans)}
+  body{padding-bottom:58px}
+  button{font:inherit;color:inherit}
+  .num{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .muted{color:var(--muted)}.dim{color:var(--dim)}.up{color:var(--up)}.down{color:var(--down)}.warn{color:var(--warn)}
+  .shell{max-width:1660px;margin:0 auto;padding:18px 20px 28px}
+  .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:2px 0 14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .brand{display:flex;align-items:center;gap:9px;font-size:18px;font-weight:700;letter-spacing:.2px}
+  .brand .mark{width:25px;height:25px;border:1px solid var(--accent);border-radius:7px;display:grid;place-items:center;color:var(--accent);font-size:14px}
+  .brand small{display:block;font-size:9px;letter-spacing:2px;color:var(--muted);font-weight:500;margin-top:2px}
+  .top .status{display:flex;gap:7px;align-items:center;color:var(--muted);font-size:11px;margin-left:8px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--down);box-shadow:0 0 0 3px rgba(39,166,68,.13)}
+  .top .spacer{flex:1}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--card)}
+  .seg button{border:0;background:transparent;padding:6px 10px;color:var(--muted);cursor:pointer}
+  .seg button.on{background:#262118;color:var(--accent);font-weight:650}
+  .icon-btn{border:1px solid var(--line);background:var(--card);border-radius:8px;padding:6px 10px;color:var(--dim);cursor:pointer}
+  .icon-btn:hover{border-color:var(--line2);color:var(--text)}
+  .kicker{font-size:9px;letter-spacing:1.6px;text-transform:uppercase;color:var(--muted)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .card-h{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line);min-height:37px}
+  .card-h h3{margin:0;font-size:12px;font-weight:650;letter-spacing:.2px}
+  .card-h .right{margin-left:auto;color:var(--muted);font-size:10px;white-space:nowrap}
+  .card-b{padding:12px}
+  .pill{display:inline-flex;align-items:center;gap:4px;border:1px solid var(--line);border-radius:999px;padding:2px 7px;font-size:10px;color:var(--muted);white-space:nowrap}
+  .pill.good{color:var(--down);border-color:rgba(39,166,68,.35);background:rgba(39,166,68,.07)}
+  .pill.warn{color:var(--warn);border-color:rgba(240,180,41,.35);background:rgba(240,180,41,.07)}
+  .pill.bad{color:var(--up);border-color:rgba(255,95,109,.35);background:rgba(255,95,109,.07)}
+  .pill.info{color:var(--accent2);border-color:rgba(110,168,255,.35);background:rgba(110,168,255,.07)}
+  .grid{display:grid;gap:12px}
+  .metric-row{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+  .metric{background:var(--card);padding:12px 13px;min-width:0}
+  .metric .lab{font-size:10px;color:var(--muted);letter-spacing:.4px}
+  .metric .val{font-size:23px;line-height:1.15;margin-top:5px;font-weight:650;letter-spacing:-.7px}
+  .metric .sub{font-size:10px;color:var(--faint);margin-top:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .metric .val small{font-size:12px;font-weight:500;letter-spacing:0}
+  .split{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(320px,.75fr);gap:12px}
+  .split-3{display:grid;grid-template-columns:250px minmax(0,1fr) 330px;gap:12px}
+  .rail{display:flex;flex-direction:column;gap:12px}
+  .rail-nav{display:flex;flex-direction:column;gap:2px;padding:6px}
+  .rail-nav button{display:flex;align-items:center;gap:9px;border:0;background:transparent;border-radius:7px;padding:9px 10px;color:var(--muted);text-align:left;cursor:pointer}
+  .rail-nav button:hover{background:var(--card2);color:var(--dim)}
+  .rail-nav button.on{background:#221d15;color:var(--accent);font-weight:650}
+  .rail-nav .ico{width:14px;text-align:center;opacity:.9}
+  .mini-kv{display:flex;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid rgba(255,255,255,.045);font-size:11px}
+  .mini-kv:last-child{border-bottom:0}
+  .mini-kv span{color:var(--muted)}.mini-kv b{font-weight:600}
+  .tag{display:inline-flex;align-items:center;border-radius:4px;padding:2px 5px;font-size:10px;border:1px solid var(--line);color:var(--muted);background:var(--card2)}
+  .tag.scan{color:var(--accent2);border-color:rgba(110,168,255,.25);background:rgba(110,168,255,.06)}
+  .tag.exec{color:var(--accent3);border-color:rgba(100,214,176,.25);background:rgba(100,214,176,.06)}
+  .tag.risk{color:var(--warn);border-color:rgba(240,180,41,.25);background:rgba(240,180,41,.06)}
+  .tag.bad{color:var(--up);border-color:rgba(255,95,109,.25);background:rgba(255,95,109,.06)}
+  .progress{height:5px;border-radius:5px;background:#22252c;overflow:hidden}
+  .progress > i{display:block;height:100%;background:var(--accent);border-radius:5px}
+  .progress.blue > i{background:var(--accent2)}.progress.green > i{background:var(--accent3)}
+  .list{display:flex;flex-direction:column;gap:0}
+  .list-row{display:grid;grid-template-columns:1fr auto;gap:8px;padding:8px 0;border-bottom:1px solid rgba(255,255,255,.045);align-items:center}
+  .list-row:last-child{border-bottom:0}
+  .list-row .name{font-weight:600;color:var(--dim);font-size:11px}
+  .list-row .sub{font-size:10px;color:var(--faint);margin-top:2px}
+  .list-row .val{font-family:var(--mono);font-size:11px;text-align:right}
+  .list-row .val small{display:block;color:var(--faint);font-size:9px;margin-top:2px}
+  .chart-wrap{position:relative;height:286px;padding:4px 4px 0}
+  .chart-legend{display:flex;gap:14px;align-items:center;padding:7px 12px 0;color:var(--muted);font-size:10px}
+  .chart-legend i{display:inline-block;width:18px;height:2px;background:var(--accent);vertical-align:middle;margin-right:5px}
+  .chart-legend i.bench{background:#496078}
+  .chart-axis{display:flex;justify-content:space-between;padding:4px 14px 0;color:var(--faint);font:9px var(--mono)}
+  .heat{display:grid;grid-template-columns:repeating(12,1fr);gap:3px}
+  .heat .cell{height:18px;border-radius:2px;background:#191c21;border:1px solid rgba(255,255,255,.025)}
+  .heat .cell.g1{background:rgba(39,166,68,.18)}.heat .cell.g2{background:rgba(39,166,68,.38)}
+  .heat .cell.g3{background:rgba(39,166,68,.72)}.heat .cell.r1{background:rgba(255,95,109,.2)}
+  .heat .cell.r2{background:rgba(255,95,109,.42)}.heat .cell.r3{background:rgba(255,95,109,.72)}
+  .heat .label{font:9px var(--mono);color:var(--faint);display:flex;align-items:center;justify-content:flex-end;padding-right:5px}
+  .month-head{display:grid;grid-template-columns:28px repeat(12,1fr);gap:3px;margin-bottom:4px}
+  .month-head span{font:9px var(--mono);color:var(--faint);text-align:center}
+  .feed{display:flex;flex-direction:column}
+  .feed-item{padding:10px 12px;border-bottom:1px solid rgba(255,255,255,.05);position:relative}
+  .feed-item:last-child{border-bottom:0}
+  .feed-item:before{content:"";position:absolute;left:0;top:14px;bottom:14px;width:2px;background:var(--line2)}
+  .feed-item.scan:before{background:var(--accent2)}.feed-item.risk:before{background:var(--warn)}.feed-item.exec:before{background:var(--accent3)}
+  .feed-top{display:flex;align-items:center;gap:7px}
+  .feed-top .title{font-size:11px;color:var(--dim);font-weight:600}
+  .feed-top .time{margin-left:auto;color:var(--faint);font:9px var(--mono)}
+  .feed-body{margin-top:6px;color:var(--muted);font-size:11px;line-height:1.55}
+  .chips{display:flex;gap:5px;flex-wrap:wrap;margin-top:7px}
+  .chip{border:1px solid var(--line);background:var(--card2);color:var(--muted);border-radius:4px;padding:2px 5px;font-size:9px}
+  .chip.good{color:var(--down);border-color:rgba(39,166,68,.25)}.chip.warn{color:var(--warn);border-color:rgba(240,180,41,.25)}.chip.bad{color:var(--up);border-color:rgba(255,95,109,.25)}
+  .order{display:grid;grid-template-columns:34px 1fr auto;gap:8px;align-items:center;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.045)}
+  .order:last-child{border-bottom:0}
+  .side{font:10px var(--mono);border-radius:4px;text-align:center;padding:3px 0;font-weight:700}
+  .side.buy{color:var(--up);background:rgba(255,95,109,.1);border:1px solid rgba(255,95,109,.25)}
+  .side.sell{color:var(--down);background:rgba(39,166,68,.1);border:1px solid rgba(39,166,68,.25)}
+  .order .oname{font-size:11px;color:var(--dim);font-weight:600}
+  .order .osub{font-size:10px;color:var(--faint);margin-top:2px}
+  .order .oval{font:10px var(--mono);color:var(--dim);text-align:right}
+  .alloc{display:flex;flex-direction:column;gap:9px}
+  .alloc-row{display:grid;grid-template-columns:76px minmax(0,1fr) 42px;gap:8px;align-items:center;font-size:10px;color:var(--muted)}
+  .alloc-row .bar{height:6px;border-radius:4px;background:#20242b;overflow:hidden}
+  .alloc-row .bar i{display:block;height:100%;border-radius:4px}
+  .note{border-left:2px solid var(--accent);background:rgba(229,162,59,.055);padding:8px 10px;color:var(--muted);font-size:10px;line-height:1.55;margin-top:10px}
+  .footnote{color:var(--faint);font-size:10px;margin-top:12px;line-height:1.6}
+  .variant{display:none}.variant.active{display:block}
+  /* B variant */
+  .hero{padding:16px 0 14px;border-bottom:1px solid var(--line);margin-bottom:14px}
+  .hero .line1{display:flex;align-items:end;gap:14px;flex-wrap:wrap}
+  .hero h1{font-size:30px;line-height:1.05;letter-spacing:-1.3px;margin:0;font-weight:720}
+  .hero h1 span{color:var(--accent)}
+  .hero .desc{color:var(--muted);font-size:11px;max-width:580px;margin-top:6px}
+  .hero .actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+  .hero-grid{display:grid;grid-template-columns:1.1fr .9fr;gap:12px;margin-top:14px}
+  .hero-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden}
+  .hero-kpi{background:var(--card);padding:10px 11px}
+  .hero-kpi .l{font-size:9px;color:var(--muted);letter-spacing:.5px}
+  .hero-kpi .v{font-size:20px;font-weight:650;margin-top:4px;letter-spacing:-.5px}
+  .hero-kpi .s{font-size:9px;color:var(--faint);margin-top:2px}
+  .table{width:100%;border-collapse:collapse}
+  .table th{font-size:9px;color:var(--faint);font-weight:500;text-align:left;letter-spacing:.4px;padding:0 6px 7px;border-bottom:1px solid var(--line)}
+  .table td{padding:8px 6px;border-bottom:1px solid rgba(255,255,255,.045);font-size:10px;color:var(--dim)}
+  .table tr:last-child td{border-bottom:0}
+  .table td.r{text-align:right;font-family:var(--mono)}
+  .table .name{color:var(--text);font-weight:600}
+  /* C variant */
+  .terminal{display:grid;grid-template-columns:300px minmax(0,1fr) 300px;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;min-height:720px}
+  .term-col{background:var(--card);padding:12px;min-width:0}
+  .term-col + .term-col{border-left:1px solid var(--line)}
+  .term-h{display:flex;align-items:center;gap:7px;font-size:10px;letter-spacing:.7px;color:var(--muted);text-transform:uppercase;padding-bottom:9px;border-bottom:1px solid var(--line);margin-bottom:10px}
+  .term-h .right{margin-left:auto;color:var(--faint);font-size:9px;letter-spacing:0}
+  .term-kpi{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--line);border:1px solid var(--line);border-radius:6px;overflow:hidden;margin-bottom:10px}
+  .term-kpi div{background:var(--card2);padding:8px}
+  .term-kpi span{display:block;font-size:9px;color:var(--faint)}
+  .term-kpi b{display:block;font-size:16px;margin-top:3px;font-weight:650}
+  .terminal .feed-item{padding-left:0;padding-right:0}
+  .terminal .feed-item:before{left:-12px}
+  .terminal .feed-body{font-size:10px}
+  .terminal .card{border:0;border-radius:0;background:transparent}
+  .terminal .card-h{padding-left:0;padding-right:0}
+  .terminal .card-b{padding-left:0;padding-right:0}
+  .scan-table td{font-size:10px}
+  .vbar{display:flex;align-items:flex-end;gap:3px;height:38px;margin-top:8px}
+  .vbar i{flex:1;background:var(--accent2);opacity:.8;border-radius:2px 2px 0 0;min-height:2px}
+  .protobar{position:fixed;left:50%;bottom:14px;transform:translateX(-50%);z-index:9;display:flex;align-items:center;gap:8px;background:#f2f4f8;color:#171a20;border-radius:999px;padding:6px 8px;box-shadow:0 8px 30px rgba(0,0,0,.45);font-size:11px}
+  .protobar button{border:0;background:#e4e8ef;border-radius:50%;width:24px;height:24px;cursor:pointer;color:#202631;font-weight:700}
+  .protobar b{font-weight:700;font-size:11px}.protobar span{opacity:.65;font-size:10px}
+  @media(max-width:1180px){
+    .metric-row{grid-template-columns:repeat(3,minmax(0,1fr))}
+    .split,.split-3,.hero-grid,.terminal{grid-template-columns:1fr}
+    .terminal .term-col + .term-col{border-left:0;border-top:1px solid var(--line)}
+  }
+  @media(max-width:680px){
+    .shell{padding:12px 12px 24px}.top{gap:8px}.metric-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+    .metric .val{font-size:19px}.hero h1{font-size:24px}.hero-kpis{grid-template-columns:repeat(2,1fr)}
+    .chart-wrap{height:220px}.heat .cell{height:14px}.split{gap:10px}
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <div class="top">
+    <div class="brand"><span class="mark">◈</span><div>棱镜 <small>PRISM · AGENT DESK</small></div></div>
+    <div class="status"><span class="dot"></span><span>模拟盘运行中</span><span>·</span><span id="clock">12-02 20:57</span></div>
+    <div class="spacer"></div>
+    <div class="seg"><button class="on">总览</button><button>决策</button><button>持仓</button><button>复盘</button></div>
+    <button class="icon-btn">⏱ 30s</button>
+    <button class="icon-btn">⚙</button>
+  </div>
+
+  <!-- ============ A：Quant Cockpit ============ -->
+  <section class="variant active" id="vA">
+    <div class="split-3">
+      <aside class="rail">
+        <div class="card">
+          <div class="card-h"><h3>AGENT DESK</h3><span class="right">LIVE</span></div>
+          <nav class="rail-nav">
+            <button class="on"><span class="ico">▦</span>组合总览</button>
+            <button><span class="ico">⌁</span>决策流 <span class="pill" style="margin-left:auto">20</span></button>
+            <button><span class="ico">▤</span>持仓与挂单 <span class="pill" style="margin-left:auto">7 / 2</span></button>
+            <button><span class="ico">◫</span>候选池 <span class="pill" style="margin-left:auto">111</span></button>
+            <button><span class="ico">↺</span>收盘复盘</button>
+          </nav>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>今日状态</h3><span class="right">12-02</span></div>
+          <div class="card-b">
+            <div class="mini-kv"><span>总资产</span><b class="num">¥1,285,800</b></div>
+            <div class="mini-kv"><span>累计收益</span><b class="num down">−18.76%</b></div>
+            <div class="mini-kv"><span>相对沪深300</span><b class="num down">−22.6pp</b></div>
+            <div class="mini-kv"><span>最大回撤</span><b class="num down">−20.7%</b></div>
+            <div class="mini-kv"><span>现金 / 仓位</span><b class="num">56.3% / 43.7%</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>目标缺口</h3><span class="right">软目标</span></div>
+          <div class="card-b">
+            <div class="list-row"><div><div class="name">长鑫科技</div><div class="sub">事件 · 目标 8.0%</div></div><div class="val">3.1%<small>缺口 −4.9pp</small></div></div>
+            <div class="list-row"><div><div class="name">招商轮船</div><div class="sub">周期 · 目标 7.0%</div></div><div class="val">0.0%<small>缺口 −7.0pp</small></div></div>
+            <div class="list-row"><div><div class="name">宽基合计</div><div class="sub">目标 25–30%</div></div><div class="val">18.4%<small>缺口 −6.6pp</small></div></div>
+            <div class="progress" style="margin-top:8px"><i style="width:38%"></i></div>
+            <div class="footnote">目标由智能体结合事件/估值/拥挤度判断；引擎只做约束与缺口计算。</div>
+          </div>
+        </div>
+      </aside>
+
+      <main class="grid">
+        <div class="metric-row">
+          <div class="metric"><div class="lab">累计收益</div><div class="val down">−18.76%</div><div class="sub">本金 1,583,026</div></div>
+          <div class="metric"><div class="lab">本月 / 目标</div><div class="val">+0.31% <small class="muted">/ +1.5%</small></div><div class="sub">未达标</div></div>
+          <div class="metric"><div class="lab">相对沪深300</div><div class="val down">−22.6pp</div><div class="sub">基线 1.000300</div></div>
+          <div class="metric"><div class="lab">最大回撤</div><div class="val down">−20.7%</div><div class="sub">峰值至谷底</div></div>
+          <div class="metric"><div class="lab">决策命中率</div><div class="val">—</div><div class="sub">样本不足 30</div></div>
+          <div class="metric"><div class="lab">现金 / 仓位</div><div class="val">56.3<small>%</small></div><div class="sub">仓位 43.7% · 低波 14.3%</div></div>
+        </div>
+
+        <div class="card">
+          <div class="card-h"><h3>净值与回撤</h3><span class="right">2026-07-01 → 2026-12-02 · 模拟账本</span></div>
+          <div class="chart-legend"><span><i></i>棱镜净值</span><span><i class="bench"></i>沪深300</span><span style="margin-left:auto" class="muted">回撤区间已着色</span></div>
+          <div class="chart-wrap">
+            <svg viewBox="0 0 920 286" width="100%" height="100%" preserveAspectRatio="none" aria-label="净值曲线示意图">
+              <defs>
+                <linearGradient id="fillA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e5a23b" stop-opacity=".18"/><stop offset="1" stop-color="#e5a23b" stop-opacity="0"/></linearGradient>
+                <linearGradient id="ddA" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff5f6d" stop-opacity=".24"/><stop offset="1" stop-color="#ff5f6d" stop-opacity="0"/></linearGradient>
+              </defs>
+              <g stroke="#20242b" stroke-width="1">
+                <line x1="0" y1="48" x2="920" y2="48"/><line x1="0" y1="105" x2="920" y2="105"/>
+                <line x1="0" y1="162" x2="920" y2="162"/><line x1="0" y1="219" x2="920" y2="219"/>
+              </g>
+              <path d="M0 132 C44 126 70 139 98 133 S150 117 176 122 S222 151 250 144 S300 110 330 117 S375 135 402 130 S450 103 480 99 S523 105 550 91 S600 76 630 83 S672 69 705 74 S755 57 785 62 S835 44 870 39 S900 31 920 26 L920 286 L0 286 Z" fill="url(#fillA)"/>
+              <path d="M0 132 C44 126 70 139 98 133 S150 117 176 122 S222 151 250 144 S300 110 330 117 S375 135 402 130 S450 103 480 99 S523 105 550 91 S600 76 630 83 S672 69 705 74 S755 57 785 62 S835 44 870 39 S900 31 920 26" fill="none" stroke="#e5a23b" stroke-width="2.2"/>
+              <path d="M0 150 C40 158 72 155 97 165 S144 190 173 185 S210 160 240 169 S282 195 310 207 S350 219 380 223 S414 206 440 216 S474 238 505 244 S540 235 566 241 S602 225 632 232 S672 252 700 247 S736 226 762 232 S805 217 835 224 S875 207 900 214 S910 210 920 217" fill="none" stroke="#496078" stroke-width="1.35"/>
+              <path d="M0 258 L0 258 C60 258 80 252 110 258 S150 270 176 266 S208 247 240 258 S282 273 310 268 S350 262 380 266 S415 276 440 272 S480 264 505 268 S545 280 566 276 S605 270 632 274 S672 280 700 276 S735 266 762 270 S805 278 835 274 S875 269 900 272 S910 270 920 272 L920 286 L0 286 Z" fill="url(#ddA)"/>
+              <path d="M0 258 C60 258 80 252 110 258 S150 270 176 266 S208 247 240 258 S282 273 310 268 S350 262 380 266 S415 276 440 272 S480 264 505 268 S545 280 566 276 S605 270 632 274 S672 280 700 276 S735 266 762 270 S805 278 835 274 S875 269 900 272 S910 270 920 272" fill="none" stroke="#ff5f6d" stroke-width="1.3"/>
+              <g fill="#7d8491" font-size="9" font-family="ui-monospace,monospace">
+                <text x="6" y="44">+2%</text><text x="6" y="101">+1%</text><text x="6" y="158">0%</text><text x="6" y="215">−1%</text>
+              </g>
+            </svg>
+          </div>
+          <div class="chart-axis"><span>07-01</span><span>08-01</span><span>09-01</span><span>10-01</span><span>11-01</span><span>12-02</span></div>
+        </div>
+
+        <div class="split">
+          <div class="card">
+            <div class="card-h"><h3>决策流</h3><span class="right">本轮 0 挂单 · 2 条件单</span></div>
+            <div class="feed">
+              <div class="feed-item scan"><div class="feed-top"><span class="tag scan">SCAN</span><span class="title">本轮决策 · 不买 / 不卖</span><span class="time">09:32</span></div><div class="feed-body">科技高位修复且 L2 未确认，持仓缺口微小；无叙事证伪或超限，总仓 43.68%，现金充足。</div><div class="chips"><span class="chip good">风控通过</span><span class="chip">目标缺口 4.9pp</span><span class="chip warn">L1 观察</span></div></div>
+              <div class="feed-item exec"><div class="feed-top"><span class="tag exec">EXEC</span><span class="title">条件单 · 长鑫科技</span><span class="time">09:32</span></div><div class="feed-body">买 500 股 @ 38.50 · 到期 12-31 · 跌破 37.50 失效</div><div class="chips"><span class="chip good">挂单中</span><span class="chip">事件驱动</span><span class="chip">缺口 −4.9pp</span></div></div>
+              <div class="feed-item risk"><div class="feed-top"><span class="tag risk">RISK</span><span class="title">回撤闸门 · 已复位</span><span class="time">09:31</span></div><div class="feed-body">累计回撤样本不足，目标总仓恢复 100%；此前手工资金流已从回撤口径剔除。</div><div class="chips"><span class="chip good">未触发</span><span class="chip">gateBaseAt 已更新</span></div></div>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-h"><h3>候选扫描</h3><span class="right">16 组</span></div>
+            <div class="card-b">
+              <table class="table scan-table">
+                <thead><tr><th>板块 / 标的</th><th>状态</th><th class="r">5日</th></tr></thead>
+                <tbody>
+                  <tr><td><span class="name">机器人</span><div class="sub muted">三花 · 双环</div></td><td><span class="pill warn">观察</span></td><td class="r up">+8.55%</td></tr>
+                  <tr><td><span class="name">光模块</span><div class="sub muted">中际旭创 · 新易盛</div></td><td><span class="pill bad">回避</span></td><td class="r up">+32.55%</td></tr>
+                  <tr><td><span class="name">国产半导体</span><div class="sub muted">中芯 · 长鑫</div></td><td><span class="pill info">候选</span></td><td class="r up">+11.09%</td></tr>
+                  <tr><td><span class="name">价值投资</span><div class="sub muted">红利 · 低波</div></td><td><span class="pill good">持有</span></td><td class="r up">+9.69%</td></tr>
+                </tbody>
+              </table>
+              <div class="note">列表只给客观指标与动作，不生成买卖指令；未触发条件单保留在委托台账。</div>
+            </div>
+          </div>
+        </div>
+      </main>
+
+      <aside class="rail">
+        <div class="card">
+          <div class="card-h"><h3>资产配置</h3><span class="right">占总资产</span></div>
+          <div class="card-b alloc">
+            <div class="alloc-row"><span>宽基</span><div class="bar"><i style="width:42%;background:var(--accent2)"></i></div><b class="num">18.4%</b></div>
+            <div class="alloc-row"><span>科技 / 题材</span><div class="bar"><i style="width:18%;background:var(--accent)"></i></div><b class="num">8.1%</b></div>
+            <div class="alloc-row"><span>低波端</span><div class="bar"><i style="width:33%;background:var(--accent3)"></i></div><b class="num">14.3%</b></div>
+            <div class="alloc-row"><span>现金</span><div class="bar"><i style="width:100%;background:#38404c"></i></div><b class="num">56.3%</b></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>挂单 / 条件单</h3><span class="right">2 笔</span></div>
+          <div class="card-b">
+            <div class="order"><span class="side buy">BUY</span><div><div class="oname">招商轮船</div><div class="osub">限价 15.75 · 400 股 · 条件单</div></div><div class="oval">待成交<div class="sub muted">到期 12-08</div></div></div>
+            <div class="order"><span class="side buy">BUY</span><div><div class="oname">长鑫科技</div><div class="osub">限价 38.50 · 500 股 · 条件单</div></div><div class="oval">待成交<div class="sub muted">到期 12-31</div></div></div>
+          </div>
+        </div>
+        <div class="card">
+          <div class="card-h"><h3>月度收益</h3><span class="right">2026</span></div>
+          <div class="card-b">
+            <div class="month-head"><span></span><span>1</span><span>2</span><span>3</span><span>4</span><span>5</span><span>6</span><span>7</span><span>8</span><span>9</span><span>10</span><span>11</span><span>12</span></div>
+            <div class="heat">
+              <div class="label">2026</div><div class="cell r1"></div><div class="cell g1"></div><div class="cell g2"></div><div class="cell r2"></div><div class="cell g1"></div><div class="cell g2"></div><div class="cell r1"></div><div class="cell g1"></div><div class="cell r2"></div><div class="cell g1"></div><div class="cell g2"></div><div class="cell g1"></div>
+            </div>
+            <div class="footnote">颜色为模拟示意；样本不足的月份不涂色。</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- ============ B：Strategy Lab ============ -->
+  <section class="variant" id="vB">
+    <div class="hero">
+      <div class="line1">
+        <h1>棱镜 <span>/</span> 分层策略</h1>
+        <div class="actions"><span class="pill info">目标由智能体判断</span><button class="icon-btn">↻ 刷新</button><button class="icon-btn" style="border-color:var(--accent);color:var(--accent)">运行一轮</button></div>
+      </div>
+      <div class="desc">不是一套模板套所有标的：事件、周期、题材、价值、宽基分别有目标仓位与执行规则；观察必须落成条件计划。</div>
+      <div class="hero-grid">
+        <div class="hero-kpis">
+          <div class="hero-kpi"><div class="l">CAGR / 累计</div><div class="v down">−18.8%</div><div class="s">本金 1.58M</div></div>
+          <div class="hero-kpi"><div class="l">相对沪深300</div><div class="v down">−22.6pp</div><div class="s">含费</div></div>
+          <div class="hero-kpi"><div class="l">最大回撤</div><div class="v down">−20.7%</div><div class="s">峰值→谷底</div></div>
+          <div class="hero-kpi"><div class="l">现金 / 仓位</div><div class="v">56.3%</div><div class="s">仓位 43.7%</div></div>
+        </div>
+        <div class="card"><div class="card-h"><h3>今日必须回答</h3><span class="right">缺口 / 节奏</span></div><div class="card-b">
+          <div class="mini-kv"><span>目标总仓缺口</span><b class="num">4.9pp</b></div>
+          <div class="mini-kv"><span>本周可部署</span><b class="num">12.0pp</b></div>
+          <div class="mini-kv"><span>条件单已挂</span><b class="num">2 笔 / 1.8 万</b></div>
+          <div class="progress" style="margin-top:8px"><i style="width:72%"></i></div>
+          <div class="note">现金 56.3% 下，月度 +1.5% 需要风险资产约 +3.4%/月；目标不是保证，先按缺口部署。</div>
+        </div></div>
+      </div>
+    </div>
+    <div class="split">
+      <div class="card"><div class="card-h"><h3>净值 / 回撤</h3><span class="right">2026-07 → 2026-12</span></div>
+        <div class="chart-legend"><span><i></i>棱镜</span><span><i class="bench"></i>沪深300</span></div>
+        <div class="chart-wrap" style="height:250px"><svg viewBox="0 0 920 250" width="100%" height="100%" preserveAspectRatio="none"><g stroke="#20242b"><line x1="0" y1="50" x2="920" y2="50"/><line x1="0" y1="100" x2="920" y2="100"/><line x1="0" y1="150" x2="920" y2="150"/><line x1="0" y1="200" x2="920" y2="200"/></g><path d="M0 130 C80 118 110 150 170 138 S250 110 310 118 S390 155 440 146 S520 100 580 108 S660 78 720 86 S820 53 920 31 L920 250 L0 250 Z" fill="rgba(229,162,59,.12)"/><path d="M0 130 C80 118 110 150 170 138 S250 110 310 118 S390 155 440 146 S520 100 580 108 S660 78 720 86 S820 53 920 31" fill="none" stroke="var(--accent)" stroke-width="2"/><path d="M0 152 C80 165 120 155 170 172 S250 195 310 210 S380 198 440 216 S530 236 580 230 S650 214 720 222 S830 205 920 214" fill="none" stroke="#496078" stroke-width="1.3"/></svg></div>
+      </div>
+      <div class="card"><div class="card-h"><h3>策略卡</h3><span class="right">按目标/缺口</span></div><div class="card-b">
+        <table class="table"><thead><tr><th>角色</th><th>标的</th><th class="r">当前</th><th class="r">目标</th><th class="r">缺口</th></tr></thead><tbody>
+          <tr><td><span class="tag">事件</span></td><td class="name">长鑫科技</td><td class="r">3.1%</td><td class="r">8.0%</td><td class="r down">−4.9pp</td></tr>
+          <tr><td><span class="tag">周期</span></td><td class="name">招商轮船</td><td class="r">0.0%</td><td class="r">7.0%</td><td class="r down">−7.0pp</td></tr>
+          <tr><td><span class="tag">宽基</span></td><td class="name">沪深300ETF</td><td class="r">18.4%</td><td class="r">22.0%</td><td class="r down">−3.6pp</td></tr>
+          <tr><td><span class="tag">题材</span></td><td class="name">机器人组</td><td class="r">0.2%</td><td class="r">6.0%</td><td class="r down">−5.8pp</td></tr>
+        </tbody></table>
+        <div class="note">目标由模型结合事件/估值/拥挤度/资金/大盘判断；引擎只负责限制与缺口。</div>
+      </div></div>
+    </div>
+    <div class="grid" style="grid-template-columns:1.2fr .8fr;margin-top:12px">
+      <div class="card"><div class="card-h"><h3>决策流 · 逐条台账</h3><span class="right">首批 20 / 504</span></div><div class="feed">
+        <div class="feed-item scan"><div class="feed-top"><span class="tag scan">SCAN</span><span class="title">09:32 本轮决策</span><span class="time">67.3s</span></div><div class="feed-body">科技高位修复且 L2 未确认；不追。现金充足，等待条件单。</div><div class="chips"><span class="chip good">风控通过</span><span class="chip">reason: NO_TRIGGER_HIT</span></div></div>
+        <div class="feed-item exec"><div class="feed-top"><span class="tag exec">EXEC</span><span class="title">09:32 条件单 · 长鑫科技</span><span class="time">挂单中</span></div><div class="feed-body">买 500 股 @ 38.50；到期 12-31；失效：跌破 37.50。</div><div class="chips"><span class="chip good">pending</span><span class="chip">planVersion 1</span></div></div>
+        <div class="feed-item risk"><div class="feed-top"><span class="tag risk">RISK</span><span class="title">09:31 回撤状态</span><span class="time">样本不足</span></div><div class="feed-body">累计回撤未启用；硬约束通过；低波 14.3%。</div><div class="chips"><span class="chip good">未触发</span><span class="chip">目标总仓 100%</span></div></div>
+      </div></div>
+      <div class="card"><div class="card-h"><h3>候选池 · 分组</h3><span class="right">16 组 / 111 只</span></div><div class="card-b">
+        <div class="list-row"><div><div class="name">光模块</div><div class="sub">中际旭创 · 新易盛 · 天孚</div></div><div class="val up">+32.55%<small>回避 · 拥挤</small></div></div>
+        <div class="list-row"><div><div class="name">机器人</div><div class="sub">三花 · 双环 · 宇树</div></div><div class="val up">+8.55%<small>观察 · L1</small></div></div>
+        <div class="list-row"><div><div class="name">国产半导体</div><div class="sub">中芯 · 长鑫</div></div><div class="val up">+11.09%<small>候选 · 事件</small></div></div>
+        <div class="list-row"><div><div class="name">价值投资</div><div class="sub">红利 · 低波底仓</div></div><div class="val up">+9.69%<small>持有</small></div></div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ C：Terminal Split ============ -->
+  <section class="variant" id="vC">
+    <div class="terminal">
+      <div class="term-col">
+        <div class="term-h">账户 / 持仓<span class="right">12-02 20:57</span></div>
+        <div class="term-kpi"><div><span>总资产</span><b class="num">1.286M</b></div><div><span>仓位</span><b class="num">43.7%</b></div><div><span>现金</span><b class="num">56.3%</b></div><div><span>低波</span><b class="num">14.3%</b></div></div>
+        <div class="card"><div class="card-h"><h3>持仓</h3><span class="right">7</span></div><div class="card-b">
+          <div class="list-row"><div><div class="name">沪深300ETF</div><div class="sub">1.510300 · 18.4%</div></div><div class="val up">+2.1%</div></div>
+          <div class="list-row"><div><div class="name">30年国债ETF</div><div class="sub">1.511090 · 11.3%</div></div><div class="val down">−0.4%</div></div>
+          <div class="list-row"><div><div class="name">长鑫科技</div><div class="sub">1.688825 · 3.1%</div></div><div class="val up">+22.3%</div></div>
+          <div class="list-row"><div><div class="name">黄金ETF</div><div class="sub">1.518880 · 2.9%</div></div><div class="val down">−8.1%</div></div>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>现金 / 目标</h3><span class="right">软目标</span></div><div class="card-b"><div class="mini-kv"><span>目标现金</span><b>8.0%</b></div><div class="mini-kv"><span>可部署</span><b class="num">48.3pp</b></div><div class="mini-kv"><span>今日行动</span><b>0 笔成交</b></div><div class="progress" style="margin-top:8px"><i style="width:56%"></i></div></div></div>
+      </div>
+      <div class="term-col">
+        <div class="term-h">决策流 / 事件台账<span class="right">实时 30s</span></div>
+        <div class="feed">
+          <div class="feed-item scan"><div class="feed-top"><span class="tag scan">SCAN</span><span class="title">本轮决策 · 0 挂单 / 2 条件单</span><span class="time">09:32:08</span></div><div class="feed-body">科技高位修复，L2 未确认；现金充足，不追高。空单原因：NO_TRIGGER_HIT。</div><div class="chips"><span class="chip good">风控通过</span><span class="chip">缺口 4.9pp</span><span class="chip warn">L1</span></div></div>
+          <div class="feed-item exec"><div class="feed-top"><span class="tag exec">EXEC</span><span class="title">条件单 · 长鑫科技</span><span class="time">09:32:10</span></div><div class="feed-body">BUY 500 @ 38.50；到期 12-31；失效 37.50。planId wp-1.688825-buy。</div><div class="chips"><span class="chip good">pending</span><span class="chip">v1</span><span class="chip">条件单</span></div></div>
+          <div class="feed-item risk"><div class="feed-top"><span class="tag risk">RISK</span><span class="title">回撤闸门复位</span><span class="time">09:31:59</span></div><div class="feed-body">累计回撤样本不足，目标总仓恢复 100%；此前手工资金流不再计入回撤。</div><div class="chips"><span class="chip good">正常</span><span class="chip">gateBaseAt 已更新</span></div></div>
+          <div class="feed-item scan"><div class="feed-top"><span class="tag scan">SCAN</span><span class="title">候选池 · 16 组</span><span class="time">09:32:08</span></div><div class="feed-body">光模块拥挤回避；机器人 L1 观察；国产半导体事件候选；价值红利持有。</div><div class="chips"><span class="chip">光模块 回避</span><span class="chip">机器人 观察</span><span class="chip">半导体 候选</span></div></div>
+        </div>
+      </div>
+      <div class="term-col">
+        <div class="term-h">风控 / 委托<span class="right">硬约束</span></div>
+        <div class="card"><div class="card-h"><h3>闸门</h3><span class="right">全部通过</span></div><div class="card-b">
+          <div class="mini-kv"><span>单票上限</span><b>30%</b></div><div class="mini-kv"><span>总仓上限</span><b>95%</b></div><div class="mini-kv"><span>低波端</span><b class="num">14.3% ≥ 10%</b></div><div class="mini-kv"><span>单笔费用</span><b>≥ 1 万</b></div>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>委托</h3><span class="right">2 笔</span></div><div class="card-b">
+          <div class="order"><span class="side buy">BUY</span><div><div class="oname">招商轮船</div><div class="osub">15.75 · 400 股</div></div><div class="oval">待成交</div></div>
+          <div class="order"><span class="side buy">BUY</span><div><div class="oname">长鑫科技</div><div class="osub">38.50 · 500 股</div></div><div class="oval">待成交</div></div>
+        </div></div>
+        <div class="card"><div class="card-h"><h3>最近复盘</h3><span class="right">12-01 16:04</span></div><div class="card-b"><div class="feed-body">“软仓位目标越过硬约束、价格浮亏替代叙事证伪、尾盘预案与委托互相矛盾”；骨架已前置状态台账。</div><div class="chips"><span class="chip good">已写骨架</span><span class="chip">8981 字</span></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <div class="footnote">设计稿 · 示意数据，不连接宿主 · 参考 Quant 仪表盘结构；生产 UI 未修改。</div>
+</div>
+
+<div class="protobar" role="navigation" aria-label="原型方案切换">
+  <button id="prev" aria-label="上一个方案">←</button>
+  <b id="vlabel">A · Quant Cockpit</b>
+  <span>切换方案</span>
+  <button id="next" aria-label="下一个方案">→</button>
+</div>
+<script>
+(() => {
+  const names = { A: 'A · Quant Cockpit', B: 'B · Strategy Lab', C: 'C · Terminal Split' };
+  const keys = ['A','B','C'];
+  const params = new URLSearchParams(location.search);
+  let current = (params.get('variant') || 'A').toUpperCase();
+  if (!keys.includes(current)) current = 'A';
+  const label = document.getElementById('vlabel');
+  const set = (key) => {
+    current = key;
+    keys.forEach((k) => {
+      const el = document.getElementById('v' + k);
+      if (el) el.classList.toggle('active', k === key);
+    });
+    label.textContent = names[key];
+    const u = new URL(location.href);
+    u.searchParams.set('variant', key);
+    history.replaceState(null, '', u);
+  };
+  document.getElementById('prev').onclick = () => set(keys[(keys.indexOf(current) + keys.length - 1) % keys.length]);
+  document.getElementById('next').onclick = () => set(keys[(keys.indexOf(current) + 1) % keys.length]);
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable)) return;
+    e.preventDefault();
+    if (e.key === 'ArrowLeft') document.getElementById('prev').click();
+    else document.getElementById('next').click();
+  });
+  set(current);
+  const clock = document.getElementById('clock');
+  const tick = () => {
+    const d = new Date();
+    clock.textContent = `${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')} ${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+  };
+  tick(); setInterval(tick, 30000);
+})();
+</script>
+</body>
+</html>

@@ -1387,6 +1387,19 @@ color-scheme:dark}
 .tw-ad-spark svg{display:block}
 .tw-ad-spark-miss{margin:8px 12px 10px;height:40px;display:grid;place-items:center;border-radius:6px;background:var(--tw-card2);font-size:12px;color:var(--tw-muted)}
 
+.tw-ad-daily{flex:0 0 auto;gap:0;padding:0}
+.tw-ad-daily .tw-ad-card-head{padding:9px 12px 0}
+.tw-ad-daily-month{margin-left:auto;font-size:12px;color:var(--tw-muted)}
+.tw-ad-daily-wrap{padding:8px 12px 10px}
+.tw-ad-daily-grid{display:grid;grid-template-columns:24px repeat(5,minmax(0,1fr));gap:4px;align-items:center}
+.tw-ad-daily-head{margin-bottom:4px;color:var(--tw-muted);font-size:12px;text-align:center}
+.tw-ad-daily-week{color:var(--tw-muted);font-size:12px;text-align:left}
+.tw-ad-daycell{height:28px;border:1px solid transparent;border-radius:4px;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:0;line-height:1.05;font-variant-numeric:tabular-nums}
+.tw-ad-daycell b{font-size:12px;font-weight:500;color:var(--tw-text)}
+.tw-ad-daypct{font-size:12px;color:var(--tw-dim);margin-top:1px}
+.tw-ad-daycell.is-out{visibility:hidden}
+.tw-ad-daily-empty{font-size:12px;color:var(--tw-muted);margin-top:7px}
+.tw-ad-daily-legend{font-size:12px;color:var(--tw-muted);margin-top:7px}
 /* ── 底部状态条（28px）── */
 .tw-ad-sbar{display:flex;align-items:center;gap:12px;flex:0 0 auto;height:34px;min-height:34px;padding:0 14px;border-top:1px solid var(--tw-border);background:linear-gradient(180deg,var(--tw-card),var(--tw-bg));font-size:12px;color:var(--tw-muted);letter-spacing:.2px;overflow:visible}
 .tw-ad-sb-item{display:inline-flex;align-items:center;gap:4px;white-space:nowrap;min-width:0}

@@ -44,6 +44,7 @@ import {
 } from './prismDeskSide.ts'
 import type { PrismAutoT } from './prismDeskSide.ts'
 import { PRISM_DEFAULT_INTERVAL_SEC } from '../shared/prism.ts'
+import { dailyReturnCalendarOf } from './prismDaily.ts'
 
 /** 棱镜页面静默刷新间隔：30s（自动决策最短周期 300s，30s 足够及时且不打扰） */
 const PRISM_AUTO_REFRESH_MS = 30_000
@@ -1397,6 +1398,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   })
   // AUDIT-CLIENT-PERF P2-3：净值 sparkline 只随 equity 数组引用变化重算
   const spark = React.useMemo(() => sparkOf(state?.state.equity ?? []), [state?.state.equity])
+  const dailyCalendar = React.useMemo(() => dailyReturnCalendarOf(state?.state.equity ?? [], Date.now()), [state?.state.equity])
   const [sparkRef, sparkW] = useBoxWidth(320, 120)
   const perfCard = React.createElement('section', { className: 'tw-ad-card tw-ad-perf', 'data-role': 'ad-perf' },
     React.createElement('div', { className: 'tw-ad-card-head' },
@@ -1421,6 +1423,33 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
             : React.createElement('div', { key: 's', className: 'tw-ad-spark-miss', 'data-role': 'ad-spark-miss', title: '净值点不足 2 个，画不出曲线' }, '—（样本不足）'),
         ])
 
+  const dailyCard = React.createElement('section', { className: 'tw-ad-card tw-ad-daily', 'data-role': 'ad-daily' },
+    React.createElement('div', { className: 'tw-ad-card-head' },
+      React.createElement('h2', null, '每日收益'),
+      React.createElement('span', { className: 'tw-ad-sp' }),
+      React.createElement('span', { className: 'tw-ad-daily-month' }, dailyCalendar.monthLabel)),
+    React.createElement('div', { className: 'tw-ad-daily-wrap' },
+      React.createElement('div', { className: 'tw-ad-daily-grid tw-ad-daily-head' },
+        React.createElement('span', null, ''),
+        ...['一', '二', '三', '四', '五'].map((d) => React.createElement('span', { key: d }, d))),
+      ...dailyCalendar.weeks.map((w) => React.createElement('div', { key: w.label, className: 'tw-ad-daily-grid', 'data-week': w.label },
+        React.createElement('span', { className: 'tw-ad-daily-week' }, w.label),
+        ...w.cells.map((c, i) => {
+          const tone = c.tone === 'up' ? 'var(--tw-up)' : c.tone === 'down' ? 'var(--tw-down)' : c.tone === 'flat' ? 'var(--tw-flat)' : 'transparent'
+          const bg = c.level === 0 ? 'transparent' : `color-mix(in srgb, ${tone} ${c.level * 20}%, transparent)`
+          return React.createElement('div', {
+            key: `${w.label}-${i}`,
+            className: `tw-ad-daycell${c.day === null ? ' is-out' : ''}${c.tone === 'up' ? ' is-up' : c.tone === 'down' ? ' is-down' : ''}${c.level > 0 ? ` l${c.level}` : ''}`,
+            title: c.title,
+            'data-role': 'ad-daycell',
+            style: { background: bg, borderColor: c.level === 0 ? 'transparent' : `color-mix(in srgb, ${tone} 32%, transparent)` },
+          },
+          c.date === null ? null : React.createElement('b', null, String(c.date)),
+          c.pct === null ? null : React.createElement('span', { className: 'tw-ad-daypct' }, `${c.pct >= 0 ? '+' : ''}${c.pct.toFixed(1)}`))
+        }))),
+      dailyCalendar.days === 0
+        ? React.createElement('div', { className: 'tw-ad-daily-empty' }, '—（本月暂无净值点）')
+        : React.createElement('div', { className: 'tw-ad-daily-legend' }, '红盈 · 绿亏 · 越深幅度越大')))
   // ── 底部状态条（28px）：行情源 / 决策引擎 / T / 决策周期 / 约束版本 / 风控 ──
   // AUDIT-CLIENT-PERF P2-3：状态条里的 blockedTodayOf 要扫全部 runs/orders，整块只随回包/设置/周期重算
   const statusFacts = React.useMemo(() => statusFactsOf({
@@ -1472,7 +1501,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
           React.createElement('span', null, '约束与持仓由人类设定，Agent 只执行')),
         human),
       React.createElement('div', { className: 'tw-ad-col' }, state === null ? React.createElement(Skeleton, { lines: 3, height: 40 }) : detailCard, state === null ? null : feedCard),
-      React.createElement('div', { className: 'tw-ad-col' }, state === null ? React.createElement(Skeleton, { lines: 2, height: 40 }) : acctCard, state === null ? null : panelCard, state === null ? null : perfCard)),
+      React.createElement('div', { className: 'tw-ad-col' }, state === null ? React.createElement(Skeleton, { lines: 2, height: 40 }) : acctCard, state === null ? null : panelCard, state === null ? null : perfCard, state === null ? null : dailyCard)),
     statusBar,
     menuFor === null ? null : React.createElement('button', { className: 'tw-ad-scrim', 'aria-label': '关闭菜单', onClick: () => setMenuFor(null) }),
     adding
