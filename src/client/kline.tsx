@@ -255,7 +255,8 @@ export function TrendChart(props: {
   const height = PAD_TOP + mainH + GAP + volH + GAP + macdH + AXIS_H
   /** 分时（有昨收基准 + 有时段表）时右侧多留一列 ±% 刻度；其它档保持原边距 */
   const pctScale = isUsableBaseline(props.baseline) && (props.session ?? null) !== null
-  const innerW = width - PAD_X - (pctScale ? 44 : PAD_X)
+  // 五日没有昨收基准时仍要预留右侧价格轴宽度；否则 19.0/18.0 会贴边被裁
+  const innerW = width - PAD_X - (pctScale ? 44 : AXIS_W)
   /** 光标所在数据点（null = 不显示）。鼠标移动只改这一个 state，不重建图的数据。 */
   const [cursor, setCursor] = useState<number | null>(null)
   /**

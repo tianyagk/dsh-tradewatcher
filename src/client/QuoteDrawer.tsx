@@ -458,9 +458,9 @@ export function QuoteDrawer(props: {
       const lastUp = points.length > 1
         ? points[points.length - 1].value >= (isUsableBaseline(t.prePrice) ? t.prePrice : points[0].value)
         : null
-      // 只在分时（当日）图上标 B/S：取交易时间落在当日区间内的流水
+      // 分时与五日都标 B/S：取交易时间落在当前图时间范围内的流水
       const dayMarkers: SparkMarker[] = []
-      if (tab === 'trend' && points.length > 0) {
+      if (points.length > 0 && (tab === 'trend' || !isKlineTab(tab))) {
         const t0 = points[0].t
         const t1 = points[points.length - 1].t
         for (const tr of trades) {
@@ -497,6 +497,7 @@ export function QuoteDrawer(props: {
       const chart = React.createElement(TrendChart, {
         points: pts,
         baseline: null,
+        markers: dayMarkers,
         // 五日：每天各自套自己的时段网格（相邻两天之间仍用现有的日分隔线与按天标签）
         session: sessionOf(secid),
         width,
