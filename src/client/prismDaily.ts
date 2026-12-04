@@ -59,12 +59,14 @@ export function dailyReturnCalendarOf(
   const gridStart = new Date(year, month, 1 - firstMondayOffset)
   const last = new Date(year, month + 1, 0)
   const weeks: DailyReturnWeek[] = []
-  let cursor = new Date(gridStart)
+  let weekStart = new Date(gridStart)
   let weekNo = 1
-  while (cursor <= last) {
+  while (weekStart <= last) {
     const cells: DailyReturnCell[] = []
     for (let col = 0; col < 5; col += 1) {
-      const d = new Date(cursor)
+      // 每列固定为周一..周五：不能从周一连续加到周六，否则 W2 会变成 5/6/7/8/9
+      const d = new Date(weekStart)
+      d.setDate(weekStart.getDate() + col)
       const key = dayKey(d)
       const inMonth = d.getMonth() === month
       if (!inMonth) {
@@ -84,9 +86,9 @@ export function dailyReturnCalendarOf(
           title: pct === null ? `${key}：—（暂无日收益）` : `${key}：${pct >= 0 ? '+' : ''}${pct.toFixed(2)}%`,
         })
       }
-      cursor.setDate(cursor.getDate() + 1)
     }
     weeks.push({ label: `W${weekNo}`, cells })
+    weekStart.setDate(weekStart.getDate() + 7)
     weekNo += 1
   }
   const allPct = sorted.filter((x) => x.day.startsWith(monthKey)).map((x) => {
