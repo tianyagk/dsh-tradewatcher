@@ -386,15 +386,17 @@ export interface RejectedOrderLike {
  * 返回命中的前次委托（供 reject 文案取原因），未命中返回 null。
  */
 export function isDuplicateRejected(
-  order: { secid: string; side: 'buy' | 'sell'; price: number; shares: number },
+  order: { secid: string; side: 'buy' | 'sell'; price: number; shares: number; modelPrice?: number },
   rejectedToday: readonly RejectedOrderLike[],
 ): RejectedOrderLike | null {
+  // 趋势定价会改执行价；去重仍按模型原始报价，避免改价后绕过“同参数不重报”闸
+  const comparePrice = typeof order.modelPrice === 'number' && Number.isFinite(order.modelPrice) ? order.modelPrice : order.price
   for (const prior of rejectedToday) {
     if (prior.secid !== order.secid || prior.side !== order.side) continue
     if (Math.abs(prior.shares - order.shares) > 100) continue
-    if (!(prior.price > 0) || !Number.isFinite(order.price)) continue
+    if (!(prior.price > 0) || !Number.isFinite(comparePrice)) continue
     // 0.5% 是闭区间；加 1e-9 只吸收浮点误差，不放宽口径
-    if (Math.abs(prior.price - order.price) > prior.price * 0.005 + 1e-9) continue
+    if (Math.abs(prior.price - comparePrice) > prior.price * 0.005 + 1e-9) continue
     return prior
   }
   return null
@@ -2205,14 +2207,17 @@ async function placeDecisionLocked(
     account = { ...account, ...(opts.buyFreezeReason === null ? { buyFreezeReason: null } : { buyFreezeReason: opts.buyFreezeReason }) }
   }
   const orders = store.orders().map((o) => ({ ...o }))
+  // 条件计划稳定期：模型本轮撤销不立即生效，先给计划 15 分钟触价窗口；
+  // 到期/证伪/风控由撮合与计划闸处理，避免每轮重写把未成交挂单反复撤掉。
+  const PLAN_MIN_STABLE_MS = 15 * 60_000
   for (const id of decision.cancel) {
     const o = orders.find((x) => x.id === id && x.status === 'pending')
-    if (o !== undefined) {
-      o.status = 'cancelled'
-      o.cancelledAt = now
-      o.cancelReason = '后续研判撤销'; o.cancelCode = 'model-cancel'
-      if (typeof o.planId === 'string') o.planStatus = 'cancelled'
-    }
+    if (o === undefined) continue
+    if (typeof o.planId === 'string' && now - o.decidedAt < PLAN_MIN_STABLE_MS) continue
+    o.status = 'cancelled'
+    o.cancelledAt = now
+    o.cancelReason = '后续研判撤销'; o.cancelCode = 'model-cancel'
+    if (typeof o.planId === 'string') o.planStatus = 'cancelled'
   }
   const out: PrismOrder[] = []
   const rejects: PrismDecision['rejects'] = []

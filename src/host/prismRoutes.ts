@@ -1176,9 +1176,14 @@ async function placeAutoTPairs(deps: PrismRouteDeps, run: PrismRun): Promise<voi
       records.push({ id: pairId, secid: plan.secid, name: pos.name, day, direction: plan.direction, buyPrice: plan.buyPrice, sellPrice: plan.sellPrice, shares: cap, status: 'waiting', observe: plan.observe ?? null, reasoning: plan.reasoning ?? null, conclusion: plan.conclusion ?? null, gateCode: 'ok', gateDetail: '条件满足', gateVersion: AUTO_T_RULES.version, spreadPct: (plan.sellPrice / plan.buyPrice - 1) * 100, netYuan: gateResult?.netYuan ?? null, pairId, at })
     }
     const killed = new Set<string>()
+    const plannedSecids = new Set(plans.map((p) => p.secid))
+    const stableTtlMs = 30 * 60_000
     for (const [pairId, v] of pairs) {
       if (keep.has(pairId)) continue
-      if (blocked.size > 0) { /* 风控/减仓冲突：一并撤 */ }
+      // 计划稳定期：模型本轮没重提、且同标的没有新计划时，未成交腿先保留 30 分钟；有风控冲突才撤
+      const age = Math.min(...v.orders.filter((o) => o.status === 'pending').map((o) => Date.now() - o.decidedAt))
+      if (!Number.isFinite(age)) continue
+      if (!blocked.has('*') && !blocked.has(v.secid) && !plannedSecids.has(v.secid) && age < stableTtlMs) { keep.add(pairId); continue }
       for (const o of v.orders) { o.status = 'cancelled'; o.cancelledAt = Date.now(); o.cancelReason = '每轮重审计：计划变更或本轮不计划'; o.cancelCode = 'replaced' }
       killed.add(pairId)
     }
@@ -1209,6 +1214,42 @@ export function applyFeeGate(dec: PrismDecision, positions: ReadonlyArray<{ seci
     orders.push(o)
   }
   return { ...dec, orders, rejects }
+}
+
+/** 趋势定价：上涨趋势的买入挂单不要压得太低；下跌趋势的卖出挂单不要等太高。只调整价格，不改方向/数量。 */
+export async function applyTrendAwarePricing(
+  deps: PrismRouteDeps,
+  decision: PrismDecision,
+  quotes: Record<string, QuoteLite>,
+  day: string,
+): Promise<PrismDecision> {
+  if (decision.orders.length === 0) return decision
+  const loadK = deps.kline ?? fetchKline
+  const metricsCache = new Map<string, ReturnType<typeof factorMetricsOf>>()
+  const orders: PrismDecision['orders'] = []
+  const events = [...(decision.clampEvents ?? [])]
+  for (const o of decision.orders) {
+    const q = quotes[o.secid]
+    const market = typeof q?.price === 'number' && Number.isFinite(q.price) && q.price > 0 ? q.price : null
+    if (market === null) { orders.push(o); continue }
+    if (!metricsCache.has(o.secid)) {
+      try {
+        const k = await loadK(o.secid, 101, 140, 1)
+        const bars = (k?.days ?? []).filter((b) => b.date < day)
+        metricsCache.set(o.secid, factorMetricsOf(bars, /ETF|基金/i.test(q.name ?? '') ? 'etf' : 'stock'))
+      } catch { metricsCache.set(o.secid, null) }
+    }
+    const m = metricsCache.get(o.secid) ?? null
+    if (m?.ma20 === null || m?.ma20 === undefined || m?.ma60 === null || m?.ma60 === undefined || m?.atrPct === null || m?.atrPct === undefined) { orders.push(o); continue }
+    const trend = market >= m.ma20 && m.ma20 >= m.ma60 ? 'up' : market <= m.ma20 && m.ma20 <= m.ma60 ? 'down' : 'flat'
+    const offsetPct = Math.min(2.5, Math.max(0.2, m.atrPct * 0.3))
+    const target = Math.round(market * (1 - offsetPct / 100) * 1000) / 1000
+    const shouldAdjust = (o.side === 'buy' && trend === 'up' && o.price < target) || (o.side === 'sell' && trend === 'down' && o.price > target)
+    if (!shouldAdjust) { orders.push(o); continue }
+    events.push({ at: Date.now(), secid: o.secid, dimension: 'perOrder', before: o.price, after: target, basis: `趋势定价：${trend === 'up' ? '上涨趋势买入价上移' : '下跌趋势卖出价下移'}至现价${offsetPct.toFixed(2)}%内（ATR14 ${m.atrPct.toFixed(2)}%）` })
+    orders.push({ ...o, price: target, modelPrice: o.modelPrice ?? o.price, reason: `${o.reason}；趋势定价：${trend === 'up' ? '上涨趋势买入价上移' : '下跌趋势卖出价下移'}至 ${target}` })
+  }
+  return { ...decision, orders, ...(events.length === (decision.clampEvents ?? []).length ? {} : { clampEvents: events }) }
 }
 
 /**
@@ -1383,6 +1424,7 @@ export async function runPrismForSlot(deps: PrismRouteDeps, slot: string): Promi
   const pool = candidatePoolOf(account.positions, deps.data.watchData().items)
   run.decision = applyCandidatePoolGate(run.decision, pool)
   const quotes = run.decision.orders.length > 0 ? await quoteLiteOf(deps, run.decision.orders.map((o) => o.secid)) : {}
+  run.decision = await applyTrendAwarePricing(deps, run.decision, quotes, dayOf(run.startedAt))
   // 行业归属要覆盖「本轮新开仓」的标的：只查已持仓会让新开仓的行业上限永远不生效（审计 F3）
   const industrySecids = [...new Set([...account.positions.map((p) => p.secid), ...run.decision.orders.map((o) => o.secid)])]
   const industries = await (deps.industry ?? fetchIndustryOverview)(industrySecids).catch(() => ({}))

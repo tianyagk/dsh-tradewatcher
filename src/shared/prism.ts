@@ -265,6 +265,8 @@ export interface PrismOrder {
   name: string
   side: 'buy' | 'sell'
   price: number
+  /** 模型原始报价；趋势定价改执行价后，去重/审计仍按此价 */
+  modelPrice?: number
   shares: number
   reason: string
   decidedAt: number
@@ -464,6 +466,8 @@ export interface PrismDecision {
     secid: string
     side: 'buy' | 'sell'
     price: number
+    /** 模型原始报价；趋势定价改执行价后，去重/审计仍按此价 */
+    modelPrice?: number
     shares: number
     reason: string
     /* v0.267.0：watchPlans 直落限价单时保留计划身份（不丢 planId/version/expireAt/invalidIf/status） */
