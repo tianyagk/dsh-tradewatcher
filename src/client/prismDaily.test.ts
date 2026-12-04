@@ -28,13 +28,14 @@ test('每日收益瓦片：按本月周一到周五排布，红盈绿亏，缺�
   assert.equal(cal.weeks[0]?.cells[1]?.day, '2026-12-01')
 })
 
-test('每日收益瓦片：资本调整不计入日收益，缺数据日不冒充 0', () => {
+test('每日收益瓦片：资本下调不是投资收益，不能算出 +13.4%', () => {
   const cal = dailyReturnCalendarOf([
-    { day: '2026-12-01', equity: 1_000_000, capital: 1_000_000 },
-    // 入金 10 万后净值同步 110 万：资本口径收益应为 0，不是 +10%
-    { day: '2026-12-02', equity: 1_100_000, capital: 1_100_000 },
+    { day: '2026-11-30', equity: 1_288_901.78, capital: 1_800_000 },
+    // 12-01 capital 从 180 万校正到 158.3 万，但 equity 只从 128.89 万降到 128.58 万
+    { day: '2026-12-01', equity: 1_285_842.27, capital: 1_583_025.84 },
   ], now)
-  const dec2 = cal.weeks.flatMap((w) => w.cells).find((c) => c.day === '2026-12-02')
-  assert.equal(dec2?.pct, 0)
-  assert.equal(dec2?.tone, 'flat')
+  const dec1 = cal.weeks.flatMap((w) => w.cells).find((c) => c.day === '2026-12-01')
+  assert.ok(dec1?.pct !== null && dec1.pct < 0, '12-01 应是小幅亏损，不是 +13.4%')
+  assert.equal(dec1?.pct, -0.24)
+  assert.equal(dec1?.tone, 'down')
 })

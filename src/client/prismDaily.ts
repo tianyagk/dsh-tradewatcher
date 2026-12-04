@@ -3,7 +3,8 @@
  *
  * 口径：
  * - 每个交易日取**最后一个**净值点；
- * - 日收益 = 当日 (equity / capital) 相对上一净值点的变化率，资本调整不产生假收益；
+ * - 日收益 = 当日 equity 相对上一净值点的变化率；
+ * - 不用 equity/capital：capital 下调/校正不是当日投资收益，会把 -0.24% 算成 +13.4%；
  * - 周一至周五五列；跨月的周末/外月日期留空，不用 0 冒充；
  * - 红色=盈利、绿色=亏损；颜色深浅由 `level` 决定，缺数据不着色。
  */
@@ -45,19 +46,14 @@ export function dailyReturnCalendarOf(
   const year = nowDate.getFullYear()
   const month = nowDate.getMonth()
   const monthKey = `${year}-${String(month + 1).padStart(2, '0')}`
-  const byDay = new Map<string, { day: string; equity: number; capital: number }>()
+  const byDay = new Map<string, { day: string; equity: number }>()
   for (const p of points) {
     if (typeof p.day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(p.day)) continue
     if (!Number.isFinite(p.equity) || p.equity <= 0) continue
-    const cap = typeof p.capital === 'number' && Number.isFinite(p.capital) && p.capital > 0 ? p.capital : p.equity
-    const prev = byDay.get(p.day)
     // 同一天多个点取最后一个（数组按时间递增；不依赖 at 字段）
-    byDay.set(p.day, { day: p.day, equity: p.equity, capital: cap })
-    if (prev !== undefined && prev.equity === p.equity) continue
+    byDay.set(p.day, { day: p.day, equity: p.equity })
   }
   const sorted = [...byDay.values()].sort((a, b) => a.day < b.day ? -1 : a.day > b.day ? 1 : 0)
-  const rel = new Map<string, number>()
-  for (let i = 0; i < sorted.length; i += 1) rel.set(sorted[i]!.day, sorted[i]!.equity / sorted[i]!.capital)
   const first = new Date(year, month, 1)
   const firstMondayOffset = (first.getDay() + 6) % 7
   const gridStart = new Date(year, month, 1 - firstMondayOffset)
@@ -74,15 +70,12 @@ export function dailyReturnCalendarOf(
       if (!inMonth) {
         cells.push({ day: null, date: null, pct: null, tone: 'empty', level: 0, title: '—' })
       } else {
-        const r = rel.get(key)
         let pct: number | null = null
-        if (r !== undefined) {
-          const idx = sorted.findIndex((x) => x.day === key)
-          const prev = idx > 0 ? sorted[idx - 1]! : null
-          if (prev !== null) {
-            const prevR = rel.get(prev.day)
-            if (prevR !== undefined && prevR > 0) pct = round2((r / prevR - 1) * 100)
-          }
+        const idx = sorted.findIndex((x) => x.day === key)
+        if (idx > 0) {
+          const cur = sorted[idx]!
+          const prev = sorted[idx - 1]!
+          if (prev.equity > 0) pct = round2((cur.equity / prev.equity - 1) * 100)
         }
         const tone = pct === null ? 'empty' : pct > 0 ? 'up' : pct < 0 ? 'down' : 'flat'
         const level = pct === null ? 0 : Math.min(4, Math.max(1, Math.ceil(Math.abs(pct) / 0.5))) as 1 | 2 | 3 | 4
@@ -96,11 +89,11 @@ export function dailyReturnCalendarOf(
     weeks.push({ label: `W${weekNo}`, cells })
     weekNo += 1
   }
-  const allPct = [...rel.keys()].filter((k) => k.startsWith(monthKey)).map((k) => {
-    const idx = sorted.findIndex((x) => x.day === k)
+  const allPct = sorted.filter((x) => x.day.startsWith(monthKey)).map((x) => {
+    const idx = sorted.findIndex((y) => y.day === x.day)
     if (idx <= 0) return null
-    const a = rel.get(k); const b = rel.get(sorted[idx - 1]!.day)
-    return a !== undefined && b !== undefined && b > 0 ? (a / b - 1) * 100 : null
+    const prev = sorted[idx - 1]!
+    return prev.equity > 0 ? (x.equity / prev.equity - 1) * 100 : null
   }).filter((v): v is number => v !== null)
   return {
     month: monthKey,
