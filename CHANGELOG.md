@@ -11,6 +11,14 @@
 
 ---
 
+## v0.269.1 — 挂单趋势重定价操作
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `POST /tradewatcher/prism {action:"repricePending"}`：对未成交、非自动T的主挂单按当前趋势重定价；
+- 只调整有现价/日K的挂单，保留计划身份和模型原价；买入上移需要现金，现金不足则跳过；
+- 自动T配对腿不在此动作内改价，避免破坏 T 对。
+
 ## v0.269.0 — 趋势定价与计划稳定期
 
 `npm run check` 全量 + build 73 + `tsc` 0。

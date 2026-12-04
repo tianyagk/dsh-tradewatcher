@@ -2192,6 +2192,58 @@ export function makePrismRoutes(deps: PrismRouteDeps): PluginWebRoute[] {
             send(res, 200, { ok: true, fills: rebuilt.fills, cash: rebuilt.cash, note: rebuilt.note })
             return
           }
+          if (action === 'repricePending') {
+            // 手动操作：只重定价主挂单；自动做T 的配对腿不在本动作内改价，避免破坏 T 对。
+            const current = deps.trading.orders().filter((o) => o.status === 'pending' && o.channel !== 'autoT' && (o.filledShares ?? 0) === 0)
+            if (current.length === 0) {
+              send(res, 200, { ok: true, action: 'repricePending', changed: [], note: '没有可重定价的主挂单' })
+              return
+            }
+            const quotes = await quoteLiteOf(deps, [...new Set(current.map((o) => o.secid))])
+            const base: PrismDecision = {
+              limits: { singlePct: null, totalPct: null, note: null },
+              orders: current.map((o) => ({ secid: o.secid, side: o.side, price: o.price, shares: o.shares, reason: o.reason, ...(o.modelPrice !== undefined ? { modelPrice: o.modelPrice } : {}) })),
+              cancel: [], rejects: [], parseError: null,
+            }
+            const adjusted = await applyTrendAwarePricing(deps, base, quotes, dayOf(Date.now()))
+            const bySecidSide = new Map(adjusted.orders.map((o) => [`${o.secid}|${o.side}`, o]))
+            const result = await deps.trading.runExclusive(async () => {
+              deps.trading.assertWritable('趋势重定价')
+              await deps.trading.reloadForWrite()
+              deps.trading.assertWritable('趋势重定价')
+              const account = deps.trading.account()
+              const orders = deps.trading.orders().slice()
+              let cash = account.cash
+              const changed: Array<{ id: string; name: string; oldPrice: number; newPrice: number; reason: string }> = []
+              for (const o of orders) {
+                if (o.status !== 'pending' || o.channel === 'autoT' || (o.filledShares ?? 0) > 0) continue
+                const next = bySecidSide.get(`${o.secid}|${o.side}`)
+                if (next === undefined || next.price === o.price) continue
+                const delta = o.side === 'buy' ? (next.price - o.price) * o.shares : 0
+                if (o.side === 'buy' && delta > cash) continue
+                if (o.side === 'buy') cash -= delta
+                const oldPrice = o.price
+                o.status = 'cancelled'; o.cancelledAt = Date.now(); o.cancelReason = '趋势重定价'; o.cancelCode = 'reprice'
+                orders.push({
+                  ...o,
+                  id: `${o.id}-r${Date.now().toString(36)}`,
+                  price: next.price,
+                  modelPrice: o.modelPrice ?? oldPrice,
+                  decidedAt: Date.now(),
+                  status: 'pending',
+                  skipCode: undefined,
+                  skipReason: undefined,
+                  reason: `${o.reason}；趋势重定价 ${oldPrice}→${next.price}`,
+                  lastBarTime: undefined,
+                })
+                changed.push({ id: o.id, name: o.name, oldPrice, newPrice: next.price, reason: '趋势重定价' })
+              }
+              if (changed.length > 0) await deps.trading.saveAll({ account, orders, fills: deps.trading.fills() })
+              return { changed, orders }
+            })
+            send(res, 200, { ok: true, action: 'repricePending', ...result })
+            return
+          }
           if (action === 'cancel') {
             const orderId = typeof body?.orderId === 'string' ? body.orderId : ''
             const result = await deps.trading.runExclusive(async () => {
