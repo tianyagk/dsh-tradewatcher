@@ -419,6 +419,11 @@ const FACTOR_COLS: Array<{ key: string; label: string; def: boolean; signed?: bo
   { key: 'lastClose', label: '收盘', def: true },
   { key: 'atrPct', label: 'ATR%', def: true },
   { key: 'atrRank120', label: 'ATR分位', def: true },
+  { key: 'adx14', label: 'ADX14', def: true },
+  { key: 'bbw20', label: 'BBW20', def: true },
+  { key: 'mfi14', label: 'MFI14', def: true },
+  { key: 'obvSlope20', label: 'OBV20', def: false, signed: true },
+  { key: 'rvolDaily', label: 'RVOL日', def: false },
   { key: 'amp20Pct', label: '日均振幅', def: true },
   { key: 'distMa20Pct', label: 'MA20偏离', def: true, signed: true },
   { key: 'distMa60Pct', label: 'MA60偏离', def: false, signed: true },
@@ -452,10 +457,12 @@ function FactorDrawer(props: {
   const cell = (r: Record<string, unknown>, key: string): string => {
     if (key === 'ret') return `${num(r['ret5'])} / ${num(r['ret20'])} / ${num(r['ret60'])}%`
     if (key === 'pos20' || key === 'rsi14' || key === 'atrRank120' || key === 'eff20') return num(r[key], 0)
+    if (key === 'adx14' || key === 'mfi14') return num(r[key], 0)
+    if (key === 'rvolDaily') return num(r[key], 2)
     if (key === 'lastClose') return num(r[key], 2)
     if (key === 'adv20') return typeof r[key] === 'number' ? (r[key] as number / 1e8).toFixed(2) : '—'
     if (key === 'fillMinutes') return num(r[key], 1)
-    if (key === 'vwapDevPct' || key === 'onshare20' || key === 'distLimitUpPct') return `${num(r[key])}%`
+    if (key === 'vwapDevPct' || key === 'onshare20' || key === 'distLimitUpPct' || key === 'bbw20' || key === 'obvSlope20') return `${num(r[key])}%`
     return `${num(r[key])}%`
   }
   const byFilter = props.rows.filter((r) => filter === 'all' || (filter === 'held' ? r['held'] === true : r['held'] !== true))
@@ -473,12 +480,12 @@ function FactorDrawer(props: {
           React.createElement('h2', null, '因子库'),
           React.createElement('p', null, '只提供因子事实，默认进入决策流')),
         React.createElement('div', { className: 'right' },
-          React.createElement('span', { className: 'tw-ad-tag is-blue' }, 'factor-v1'),
+          React.createElement('span', { className: 'tw-ad-tag is-blue' }, 'factor-v2'),
           React.createElement('button', { type: 'button', className: 'tw-ad-autot-icon', title: '关闭', onClick: props.onClose }, '×'))),
       React.createElement('div', { className: 'tw-ad-factor-chips' },
         React.createElement('div', { className: 'chip' }, React.createElement('span', { className: 'k' }, '覆盖标的'), React.createElement('b', null, String(props.rows.length)), React.createElement('span', { className: 's' }, `持仓 ${heldCount} · 自选 ${props.rows.length - heldCount}`)),
         React.createElement('div', { className: 'chip' }, React.createElement('span', { className: 'k' }, '日线截止'), React.createElement('b', null, String(props.rows[0]?.['asOf'] ?? '—')), React.createElement('span', { className: 's' }, '只用已完成 bar · 前复权')),
-        React.createElement('div', { className: 'chip' }, React.createElement('span', { className: 'k' }, '因子版本'), React.createElement('b', null, 'factor-v1'), React.createElement('span', { className: 's' }, '缓存 5 分钟')),
+        React.createElement('div', { className: 'chip' }, React.createElement('span', { className: 'k' }, '因子版本'), React.createElement('b', null, 'factor-v2'), React.createElement('span', { className: 's' }, '缓存 5 分钟')),
         React.createElement('div', { className: 'chip' }, React.createElement('span', { className: 'k' }, '因子缺失'), React.createElement('b', null, String(props.rows.filter((r) => r['missing'] != null).length)), React.createElement('span', { className: 's' }, '日K 不足 · 已写原因'))),
       React.createElement('div', { className: 'tw-ad-factor-bar' },
         ...(['all', 'held', 'watch'] as const).map((k) => React.createElement('button', {
@@ -514,6 +521,9 @@ function FactorDrawer(props: {
               React.createElement('div', { className: 'kv' },
                 detail('ATR14', `${num(selected['atrPct'])}%`), detail('ATR分位120', num(selected['atrRank120'], 0)),
                 detail('日均振幅20', `${num(selected['amp20Pct'])}%`), detail('一跳占比', `${num(selected['tickPct'], 3)}%`),
+                detail('ADX14', num(selected['adx14'], 0)), detail('DI方向', selected['diDirection'] === null || selected['diDirection'] === undefined ? '—' : String(selected['diDirection'])),
+                detail('BBW20', `${num(selected['bbw20'])}%`), detail('MFI14', num(selected['mfi14'], 0)),
+                detail('OBV20斜率', `${num(selected['obvSlope20'])}%`, toneOf(selected['obvSlope20'])), detail('RVOL日', num(selected['rvolDaily'])),
                 detail('MA20偏离', `${num(selected['distMa20Pct'])}%`, toneOf(selected['distMa20Pct'])), detail('RSI14', num(selected['rsi14'], 0)),
                 detail('20日位置', num(selected['pos20'], 0)), detail('趋势效率20', num(selected['eff20'], 0)),
                 detail('5日收益', `${num(selected['ret5'])}%`, toneOf(selected['ret5'])), detail('20日收益', `${num(selected['ret20'])}%`, toneOf(selected['ret20'])),

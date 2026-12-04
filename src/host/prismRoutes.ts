@@ -765,9 +765,9 @@ async function factorRowsOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: 
 async function factorsCachedOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ secid: string; name: string }>): Promise<string> {
   const rows = await factorRowsOf(deps, watch)
   const f = (v: unknown, d = 2): string => (typeof v === 'number' && Number.isFinite(v) ? v.toFixed(d) : '—')
-  const text = ['【因子表（PIT：日线只用已完成 bar、前复权；日内为持仓实时；收益/波动为 %）】', ...rows.map((r) => {
+  const text = ['【因子表（factor-v2；PIT：日线只用已完成 bar、前复权；日内为持仓实时；收益/波动为 %）】', ...rows.map((r) => {
     if (r['missing'] != null) return `- ${String(r['name'])}（${String(r['secid'])}）：—（${String(r['missing'])}）`
-    const base = `- ${String(r['name'])}（${String(r['secid'])}）：收 ${f(r['lastClose'])}；ATR ${f(r['atrPct'])}%/分位 ${f(r['atrRank120'], 0)}；日均振幅 ${f(r['amp20Pct'])}%；MA20偏离 ${f(r['distMa20Pct'])}%/MA60偏离 ${f(r['distMa60Pct'])}%；RSI ${f(r['rsi14'], 0)}；20日位置 ${f(r['pos20'], 0)}；52周位置 ${f(r['pos52'], 0)}（距高 ${f(r['dist52High'], 0)}%）；5/20/60日 ${f(r['ret5'])}/${f(r['ret20'])}/${f(r['ret60'])}%；趋势效率 ${f(r['eff20'], 0)}`
+    const base = `- ${String(r['name'])}（${String(r['secid'])}）：收 ${f(r['lastClose'])}；ATR ${f(r['atrPct'])}%/分位 ${f(r['atrRank120'], 0)}；日均振幅 ${f(r['amp20Pct'])}%；ADX ${f(r['adx14'], 0)}/DI ${String(r['diDirection'] ?? '—')}；BBW ${f(r['bbw20'])}%；MFI ${f(r['mfi14'], 0)}；MA20偏离 ${f(r['distMa20Pct'])}%/MA60偏离 ${f(r['distMa60Pct'])}%；RSI ${f(r['rsi14'], 0)}；20日位置 ${f(r['pos20'], 0)}；52周位置 ${f(r['pos52'], 0)}（距高 ${f(r['dist52High'], 0)}%）；5/20/60日 ${f(r['ret5'])}/${f(r['ret20'])}/${f(r['ret60'])}%；趋势效率 ${f(r['eff20'], 0)}`
     const extra = [
       r['vwapDevPct'] !== null && r['vwapDevPct'] !== undefined ? `VWAP偏离 ${f(r['vwapDevPct'])}%` : null,
       r['posDay'] !== null && r['posDay'] !== undefined ? `当日位置 ${f(r['posDay'], 0)}` : null,
@@ -775,6 +775,8 @@ async function factorsCachedOf(deps: PrismRouteDeps, watch: ReadonlyArray<{ seci
       r['fillMinutes'] !== null && r['fillMinutes'] !== undefined ? `预计成交 ${f(r['fillMinutes'], 1)}分` : null,
       r['onshare20'] !== null && r['onshare20'] !== undefined ? `隔夜贡献 ${f(r['onshare20'], 0)}%` : null,
       r['rvol'] !== null && r['rvol'] !== undefined ? `量能节奏 ${f(r['rvol'])}` : null,
+      r['rvolDaily'] !== null && r['rvolDaily'] !== undefined ? `日频RVOL ${f(r['rvolDaily'])}` : null,
+      r['obvSlope20'] !== null && r['obvSlope20'] !== undefined ? `OBV20 ${f(r['obvSlope20'])}%` : null,
       r['distLimitUpPct'] !== null && r['distLimitUpPct'] !== undefined ? `距涨停 ${f(r['distLimitUpPct'])}%` : null,
     ].filter((x): x is string => x !== null)
     return extra.length > 0 ? `${base}；${extra.join('；')}` : base
@@ -1155,9 +1157,14 @@ async function placeAutoTPairs(deps: PrismRouteDeps, run: PrismRun): Promise<voi
         gateResult = gate
         gateOk = gate.ok
         factorLogs.push({
-          at: Date.now(), day, version: AUTO_T_RULES.version, secid: plan.secid, name: pos.name, cutoff: day,
+          at: Date.now(), day, version: AUTO_T_RULES.version, factorVersion: 'factor-v2', secid: plan.secid, name: pos.name, cutoff: day,
           gate: { code: gate.code, detail: gate.detail, spreadPct: gate.spreadPct, netYuan: gate.netYuan },
-          factors: { atrPct: metrics?.atrPct ?? null, atrRank120: metrics?.atrRank120 ?? null, amp20Pct: metrics?.amp20Pct ?? null, tickPct: metrics?.tickPct ?? null, bars: metrics?.bars ?? 0 },
+          factors: {
+            atrPct: metrics?.atrPct ?? null, atrRank120: metrics?.atrRank120 ?? null, amp20Pct: metrics?.amp20Pct ?? null, tickPct: metrics?.tickPct ?? null,
+            adx14: metrics?.adx14 ?? null, plusDi14: metrics?.plusDi14 ?? null, minusDi14: metrics?.minusDi14 ?? null,
+            bbw20: metrics?.bbw20 ?? null, mfi14: metrics?.mfi14 ?? null, obvSlope20: metrics?.obvSlope20 ?? null, rvolDaily: metrics?.rvolDaily ?? null,
+            bars: metrics?.bars ?? 0,
+          },
         })
         if (!gate.ok) {
           records.push({ id: `T-${day.replace(/-/g, '')}-${plan.secid}-${Date.now().toString(36)}`, secid: plan.secid, name: pos.name, day, direction: plan.direction, buyPrice: plan.buyPrice, sellPrice: plan.sellPrice, shares: 0, status: 'aborted', observe: plan.observe ?? null, reasoning: plan.reasoning ?? null, conclusion: plan.conclusion ?? null, gateCode: gate.code ?? 'unknown', gateDetail: gate.detail, gateVersion: AUTO_T_RULES.version, spreadPct: gate.spreadPct, netYuan: gate.netYuan, at: Date.now() })

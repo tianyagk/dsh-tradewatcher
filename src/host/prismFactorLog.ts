@@ -12,11 +12,26 @@ export interface FactorLogEntry {
   at: number
   day: string
   version: string
+  /** 因子口径版本（与门槛版本分开；v0.270.x 起为 factor-v2） */
+  factorVersion: 'factor-v2'
   secid: string
   name: string
   cutoff: string
   gate: { code: string | null; detail: string; spreadPct: number | null; netYuan: number | null }
-  factors: { atrPct: number | null; atrRank120: number | null; amp20Pct: number | null; tickPct: number | null; bars: number }
+  factors: {
+    atrPct: number | null
+    atrRank120: number | null
+    amp20Pct: number | null
+    tickPct: number | null
+    adx14: number | null
+    plusDi14: number | null
+    minusDi14: number | null
+    bbw20: number | null
+    mfi14: number | null
+    obvSlope20: number | null
+    rvolDaily: number | null
+    bars: number
+  }
 }
 
 /** 追加一行；目录不存在则创建。返回是否成功（失败静默）。 */

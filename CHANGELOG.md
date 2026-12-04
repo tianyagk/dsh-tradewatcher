@@ -11,6 +11,16 @@
 
 ---
 
+## v0.271.0 — 因子库 P1（TA-Lib 参考）
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `prismTalib.ts`：ADX14/DI14、BBW20、MFI14、OBV20、RVOL 日频，纯 TS、无原生依赖；
+- 接入 `FactorMetrics`、因子表/抽屉、决策摘要与 `prism-factor` 日志，输出 `factor-v2`；
+- VWAPDEV 沿用既有 `intradayFactorsOf`，与 P1 同期可见；
+- **不改 `t-gate-v2` 任何阈值/原因码**，新因子只展示/影子，不直接下单；
+- 新增 P1 因子回归测试，覆盖趋势方向、量价、缺数和 PIT。
+
 ## v0.270.2 — 五日图 B/S 与右侧价格轴修复
 
 `npm run check` 全量 + build 73 + `tsc` 0。

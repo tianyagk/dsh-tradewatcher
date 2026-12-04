@@ -1,5 +1,5 @@
 /**
- * 棱镜因子：从日 K 计算「做T 可执行性」需要的 5 个值。
+ * 棱镜因子：从日 K 计算「做T 可执行性」的基础值 + TA-Lib P1 因子（factor-v2）。
  *
  * 红线：
  * - 只用**已完成** bar（调用方负责剔除当日未完成 bar，或传 cutoff）；
@@ -7,6 +7,7 @@
  * - 缺数返回 null，不用 0 / 默认 2% 冒充。
  */
 import type { DayBar } from '../shared/model.ts'
+import { talibFactorsOf } from './prismTalib.ts'
 
 export type AssetType = 'stock' | 'etf' | 'index'
 
@@ -43,6 +44,15 @@ export interface FactorMetrics {
   /** 距涨停/跌停（%；仅股票按 10%，ETF/指数 null） */
   distLimitUpPct?: number | null
   distLimitDownPct?: number | null
+  /** TA-Lib 参考的 P1 因子（factor-v2；只展示/影子，不进门槛） */
+  adx14?: number | null
+  plusDi14?: number | null
+  minusDi14?: number | null
+  diDirection?: 'up' | 'down' | 'flat' | null
+  bbw20?: number | null
+  mfi14?: number | null
+  obvSlope20?: number | null
+  rvolDaily?: number | null
   /** 实际使用的已完成 bar 数 */
   bars: number
 }
@@ -207,6 +217,7 @@ export function factorMetricsOf(bars: readonly DayBar[], assetType: AssetType, c
     onshare20: onshare20Of(use),
     distLimitUpPct,
     distLimitDownPct,
+    ...talibFactorsOf(use),
     bars: use.length,
   }
 }
