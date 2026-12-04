@@ -1342,6 +1342,24 @@ color-scheme:dark}
 .tw-ad-acct-bar .tick{position:absolute;top:-2px;bottom:-2px;width:2px;border-radius:2px;background:var(--tw-human)}
 .tw-ad-acct-bar-row .pv{flex:0 0 auto;font-size:12px;color:var(--tw-dim);font-variant-numeric:tabular-nums}
 
+.tw-ad-review-list{display:flex;flex-direction:column;gap:8px;min-height:0;overflow:auto;padding:0 12px 12px}
+.tw-ad-review-card{border:1px solid var(--tw-border);border-radius:8px;background:var(--tw-card2);padding:9px 10px;min-width:0}
+.tw-ad-review-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--tw-muted)}
+.tw-ad-review-head b{font-size:12px;color:var(--tw-text);font-variant-numeric:tabular-nums}
+.tw-ad-review-model{font-size:12px;color:var(--tw-accent);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:220px}
+.tw-ad-review-time{margin-left:auto;font-size:12px;color:var(--tw-muted);font-variant-numeric:tabular-nums}
+.tw-ad-review-summary{margin-top:6px;font-size:12px;line-height:1.55;color:var(--tw-dim);overflow-wrap:anywhere}
+.tw-ad-review-err{margin-top:6px;font-size:12px;line-height:1.55;color:var(--tw-up)}
+.tw-ad-review-empty{margin-top:6px;font-size:12px;color:var(--tw-muted)}
+.tw-ad-review-details{margin-top:7px;border-top:1px solid var(--tw-border);padding-top:7px}
+.tw-ad-review-details summary{cursor:pointer;font-size:12px;color:var(--tw-accent);font-variant-numeric:tabular-nums}
+.tw-ad-review-diff{max-height:260px;overflow:auto;margin-top:6px;border:1px solid var(--tw-border);border-radius:5px;background:var(--tw-bg);padding:4px 0}
+.tw-ad-review-line{display:flex;gap:6px;min-width:0;padding:1px 6px;font-size:12px;line-height:1.5}
+.tw-ad-review-line.is-add{background:rgba(39,166,68,.09)}
+.tw-ad-review-line.is-del{background:rgba(255,95,109,.09)}
+.tw-ad-review-line.is-ctx{opacity:.7}
+.tw-ad-review-ln{flex:0 0 30px;text-align:right;color:var(--tw-muted);font-variant-numeric:tabular-nums}
+.tw-ad-review-line code{white-space:pre-wrap;overflow-wrap:anywhere;color:var(--tw-dim);font-family:var(--tw-mono);font-size:12px}
 /* ── 右栏 · 持仓 / 挂单 ── */
 .tw-ad-panel{flex:0 0 auto;min-height:210px;gap:0;padding:0}
 .tw-ad-panel .tw-ad-card-head{padding:8px 10px;border-bottom:1px solid var(--tw-border)}

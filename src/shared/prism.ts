@@ -149,6 +149,16 @@ export interface PrismModelInfo {
   error: string | null
 }
 
+export interface PrismReviewRec {
+  day: string
+  at: number
+  summary: string | null
+  error: string | null
+  skeletonBefore: string
+  skeletonAfter: string | null
+  model: { provider: string; model: string } | null
+}
+
 export interface PrismState {
   settings: PrismSettings
   skeleton: string
@@ -166,6 +176,8 @@ export interface PrismState {
   evaluation?: PrismEvaluation | null
   /** 宿主可用模型（provider → model ids）；取不到则为空并给原因 */
   modelCatalog?: { providers: Array<{ id: string; name: string }>; models: Record<string, string[]>; error: string | null }
+  /** 收盘复盘记录（演进 tab）：每个交易日一条，含策略/提示词骨架前后版本 */
+  reviews?: PrismReviewRec[]
 }
 
 /** 棱镜模拟盘目标（用户设定；不是收益保证） */

@@ -22,6 +22,7 @@ import {
   PRISM_RUNS_KEEP,
   type PrismNewsItem,
   type PrismNewsStatus,
+  type PrismReviewRec,
   type PrismRun,
   type PrismSettings,
   type PrismTarget,
@@ -69,17 +70,6 @@ export interface AutoTResultRec {
 }
 export interface AutoTRecon { day: string; secid: string; openQty: number; closeQty: number; diff: number; at: number }
 export interface AutoTFile { plans: AutoTPlanRec[]; trades: AutoTTradeRec[]; results: AutoTResultRec[]; recons?: AutoTRecon[] }
-
-/** P1-4/P1-3：每轮决策的持久化计划状态（跨进程/重启可见，供下一轮提示词回灌） */
-export interface PrismReviewRec {
-  day: string
-  at: number
-  summary: string | null
-  error: string | null
-  skeletonBefore: string
-  skeletonAfter: string | null
-  model: { provider: string; model: string } | null
-}
 
 export interface PrismPlanState {
   day: string

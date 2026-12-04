@@ -1035,6 +1035,7 @@ const stateOf = (store: PrismStore, get: (n: string) => unknown): PrismState => 
     skeleton: store.skeleton(),
     news: news.status,
     runs: store.runs(),
+    reviews: store.reviews(),
     model: { provider, model, error },
   }
 }

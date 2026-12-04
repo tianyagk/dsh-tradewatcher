@@ -45,6 +45,7 @@ import {
 import type { PrismAutoT } from './prismDeskSide.ts'
 import { PRISM_DEFAULT_INTERVAL_SEC } from '../shared/prism.ts'
 import { dailyReturnCalendarOf } from './prismDaily.ts'
+import { reviewDiffOf } from './prismReview.ts'
 
 /** 棱镜页面静默刷新间隔：30s（自动决策最短周期 300s，30s 足够及时且不打扰） */
 const PRISM_AUTO_REFRESH_MS = 30_000
@@ -555,7 +556,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
   const [autoTErr, setAutoTErr] = React.useState<string | null>(null)
   const [chartTab, setChartTab] = React.useState<'trend' | 'kline'>('trend')
   const [chart, setChart] = React.useState<ChartState>({ kind: 'idle' })
-  const [flowTab, setFlowTab] = React.useState<'all' | DeskFlowTab>('all')
+  const [flowTab, setFlowTab] = React.useState<'all' | DeskFlowTab | 'review'>('all')
   const [panelTab, setPanelTab] = React.useState<'pos' | 'ord'>('pos')
   const [boxRef, boxW] = useBoxWidth(760)
   const capBusy = React.useRef(false)
@@ -1238,7 +1239,9 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     [flowSig],
   )
   const flowCounts = React.useMemo(() => flowCountsOf(flowEntries), [flowEntries])
-  const flowView = React.useMemo(() => flowWindowOf(flowEntries, flowTab), [flowEntries, flowTab])
+  const flowView = React.useMemo(() => flowWindowOf(flowEntries, flowTab === 'review' ? 'all' : flowTab), [flowEntries, flowTab])
+  const reviewRows = React.useMemo(() => (state?.state.reviews ?? []).slice().sort((a, b) => b.day.localeCompare(a.day)).map((r) => ({ review: r, diff: r.skeletonAfter === null ? null : reviewDiffOf(r.skeletonBefore, r.skeletonAfter) })), [state?.state.reviews])
+  const reviewCount = reviewRows.length
 
   // 决策流单屏最多 60 条：用 memo 锁住，避免顶部时钟每秒 tick 把整条时间轴重算一遍
   const feedCard = React.useMemo(() => React.createElement('section', { className: 'tw-ad-card tw-ad-feed', 'data-role': 'ad-flow' },
@@ -1271,14 +1274,40 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
         className: `tw-ad-fchip${flowTab === t.id ? ' on' : ''}`,
         title: `${t.label}：全部历史计数（非仅今日）`,
         onClick: () => setFlowTab(t.id),
-      }, t.label, React.createElement('b', { className: 'cn', 'data-role': `ad-flow-count-${t.id}` }, String(flowCounts[t.id]))))),
-    flowEntries.length === 0
+      }, t.label, React.createElement('b', { className: 'cn', 'data-role': `ad-flow-count-${t.id}` }, String(flowCounts[t.id])))),
+      React.createElement('button', {
+        key: 'review', type: 'button', role: 'tab', 'aria-selected': flowTab === 'review', 'data-tab': 'review',
+        className: `tw-ad-fchip${flowTab === 'review' ? ' on' : ''}`,
+        title: '收盘复盘对策略/提示词骨架的修改记录',
+        onClick: () => setFlowTab('review'),
+      }, '演进', React.createElement('b', { className: 'cn', 'data-role': 'ad-flow-count-review' }, String(reviewCount)))),
+    flowTab === 'review'
+      ? reviewRows.length === 0
+        ? React.createElement('div', { className: 'tw-ad-empty' }, '—（暂无复盘演进）')
+        : React.createElement('div', { className: 'tw-ad-review-list', 'data-role': 'ad-review-list' },
+            ...reviewRows.map(({ review, diff }, idx) => React.createElement('article', { key: review.day, className: 'tw-ad-review-card' },
+              React.createElement('div', { className: 'tw-ad-review-head' },
+                React.createElement('b', null, review.day),
+                React.createElement('span', { className: 'tw-ad-review-model' }, review.model === null ? '—（未记录模型）' : `${review.model.provider}/${review.model.model}`),
+                React.createElement('span', { className: 'tw-ad-review-time' }, shClockText(review.at).slice(0, 5))),
+              review.error !== null
+                ? React.createElement('div', { className: 'tw-ad-review-err' }, `复盘失败：${review.error}`)
+                : React.createElement('div', { className: 'tw-ad-review-summary' }, review.summary ?? '—（无摘要）'),
+              diff === null
+                ? React.createElement('div', { className: 'tw-ad-review-empty' }, '—（未写入骨架修改）')
+                : React.createElement('details', { className: 'tw-ad-review-details', open: idx === 0 },
+                    React.createElement('summary', null, `策略/提示词变更 +${diff.added} / −${diff.removed}`),
+                    React.createElement('div', { className: 'tw-ad-review-diff' },
+                      ...diff.lines.map((line, i) => React.createElement('div', { key: i, className: `tw-ad-review-line is-${line.kind}` },
+                        React.createElement('span', { className: 'tw-ad-review-ln' }, line.newNo !== null ? String(line.newNo) : '·'),
+                        React.createElement('code', null, line.text))))))))
+      : flowEntries.length === 0
       ? React.createElement('div', { className: 'tw-ad-empty' }, missText('决策记录'))
       : React.createElement('div', { className: 'tw-ad-feed-list', 'data-role': 'ad-flow-list' },
           ...flowView.rows.map((e) => flowEntryNode(e)),
           flowView.truncated
             ? React.createElement('div', { key: 'more', className: 'tw-ad-feed-more' }, `仅显示最近 ${flowView.shown} 条 · 共 ${flowView.total} 条`)
-            : null)), [flowView, flowCounts, flowTab, flowEntries, replaying, replayToday, autoTEntryStatus, autoTEntryTitle, openAutoT])
+            : null)), [flowView, flowCounts, flowTab, flowEntries, reviewRows, reviewCount, replaying, replayToday, autoTEntryStatus, autoTEntryTitle, openAutoT])
 
   // ── 右栏 · 账户总览（大数 + 今日/累计 + 四格 + 仓位条）──
   const ov = desk?.overview
