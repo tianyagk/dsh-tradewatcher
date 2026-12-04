@@ -171,6 +171,16 @@ export function fillMarksOf(fills: readonly FillInput[], secid: string, limit = 
   }))
 }
 
+/** 分时图 B/S 点：只取当前图上时间窗口内的成交，避免窗口外旧成交被吸到首/末点。 */
+export interface ChartFillMarker { t: number; value: number; kind: 'buy' | 'sell'; title: string }
+export function chartFillMarkersOf(
+  fills: readonly FillInput[], secid: string, from: number, to: number,
+): ChartFillMarker[] {
+  if (!(from >= 0) || !(to >= from)) return []
+  return fills.filter((f) => f.secid === secid && f.at >= from && f.at <= to && Number.isFinite(f.price) && f.price > 0)
+    .map((f) => ({ t: f.at, value: f.price, kind: f.side, title: `${f.side === 'buy' ? 'B' : 'S'} ${shClockText(f.at).slice(0, 5)} ${f.side === 'buy' ? '买入' : '卖出'} ${f.shares} @${f.price.toFixed(2)}` }))
+}
+
 /** 无源文案：说清「这只股票没有」，不是含糊的「无研判」 */
 export const THESIS_NONE = '—（该股暂无研判）'
 /** 置信度恒 `—` 的 title：宿主确实没有这个字段，不编数 */

@@ -30,7 +30,7 @@ import {
   runsBadgeOf, usageOf, wanOf, weightOf, weightTextOf,
 } from './prismDesk.ts'
 import {
-  FLOW_MISSING, FLOW_TABS, fillMarksOf, flowChipsOf, flowCountsOf, flowEntriesOf,
+  FLOW_MISSING, FLOW_TABS, fillMarksOf, chartFillMarkersOf, flowChipsOf, flowCountsOf, flowEntriesOf,
   flowTimeOf, flowTimeTitleOf, flowWindowOf, quoteHeadOf, statCellsOf, thesisViewOf,
   type DeskFlowEntry, type DeskFlowTab, type QuoteFacts,
 } from './prismDeskMid.ts'
@@ -1129,6 +1129,14 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     () => (picked === null ? [] : fillMarksOf(fills, picked)),
     [fills, picked],
   )
+  // 五日分时图上的 B/S：按当前分时序列的时间范围取成交，避免把窗口外旧成交吸到首点
+  const chartMarkers = React.useMemo(() => {
+    if (picked === null || chart.kind !== 'trend') return []
+    const pts = chart.trend.points
+    const first = pts[0]?.t ?? 0
+    const last = pts[pts.length - 1]?.t ?? 0
+    return chartFillMarkersOf(fills, picked, first, last)
+  }, [fills, picked, chart])
   // AI 研判：只认宿主 `desk.holdings[].thesis`（最新委托理由 / 提到该股的组合研判首句）；
   // 没有就如实写「该股暂无研判」，不拿宏观研报或别的股票理由顶替。
   const ai = thesisViewOf(selHold?.thesis ?? null)
@@ -1144,10 +1152,10 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     if (chart.kind === 'trend') {
       const t = chart.trend
       const points = t.points.map((p) => ({ t: p.t, value: p.price, vol: p.vol, avg: p.avg, label: p.label, amount: p.amount ?? null }))
-      // 图上不再叠 B/S 点：本批的成交标记已经在图上方单独一行（同一条信息画两遍会糊住分时线）
       return React.createElement(TrendChart, {
         points,
         baseline: isUsableBaseline(t.prePrice) ? t.prePrice : null,
+        markers: chartMarkers,
         session: sessionOf(picked),
         width: boxW,
         redUp,
@@ -1158,7 +1166,7 @@ export function PrismPage(props: { active?: boolean; redUp?: boolean } = {}): Re
     }
     const bars = chart.kline.days.map((d) => ({ date: d.date, open: d.open, close: d.close, high: d.high, low: d.low, vol: d.vol }))
     return React.createElement(KlineChart, { bars, width: boxW, redUp, klt: 101, mainH: 190, volH: 40, macdH: 40 })
-  }, [picked, chart, boxW, redUp])
+  }, [picked, chart, chartMarkers, boxW, redUp])
 
   const detailCard = React.createElement('section', { className: 'tw-ad-card tw-ad-quote', 'data-role': 'ad-detail' },
     picked === null
