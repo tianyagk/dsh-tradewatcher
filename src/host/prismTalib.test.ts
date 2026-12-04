@@ -31,6 +31,8 @@ test('TA-Lib P1：BBW/MFI/OBV/RVOL 的方向与缺数', () => {
   assert.equal(mfi14Of(up), 100)
   assert.equal(mfi14Of(down), 0)
   assert.equal(mfi14Of(flat), null)
+  const missingVol = barsOf(30, 1).map((b, i) => i === 20 ? { ...b, vol: null } : b)
+  assert.equal(mfi14Of(missingVol), null, '14 个样本内有缺量 bar ⇒ null，不用剩余样本凑')
   assert.ok((obvSlope20Of(up) ?? 0) > 0)
   assert.ok((obvSlope20Of(down) ?? 0) < 0)
   assert.ok((rvolDailyOf(up) ?? 0) > 0)

@@ -128,6 +128,10 @@ export interface PrismRun {
   placement?: PrismPlacement
   /** 构建注入的代码版本（禁止手写） */
   codeVersion?: string
+  /** 提示词规则版本（PRISM_RULES_VERSION） */
+  promptVersion?: string
+  /** 提示词规则内容 hash（用于回答“这一轮用的是哪版规则”） */
+  rulesHash?: string
   /** 骨架 + settings 参数（剔除运行时水位 lastFired / lastAutoAt）的全 sha256 */
   mandateHash?: string
   /** P-20 回撤闸门（本轮计算 + 上一轮触发状态用于连续两次冻结） */

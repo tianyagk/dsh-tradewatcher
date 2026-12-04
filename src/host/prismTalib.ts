@@ -121,7 +121,7 @@ export function mfi14Of(bars: readonly DayBar[]): number | null {
     const cur = bars[i]
     const prev = bars[i - 1]
     if (cur === undefined || prev === undefined) return null
-    if (cur.vol === null || cur.vol === undefined || !(cur.vol > 0)) continue
+    if (cur.vol === null || cur.vol === undefined || !(cur.vol > 0)) return null
     const tp = (cur.high + cur.low + cur.close) / 3
     const ptp = (prev.high + prev.low + prev.close) / 3
     const mf = tp * cur.vol

@@ -17,7 +17,7 @@ import type { PrismStore } from './prismStore.ts'
 import { beijingIsoOf, dayOf } from './time.ts'
 import { resolvePrismModel, streamText, type LlmStreamFace } from './prismLlm.ts'
 import { parseDecisionDetailed } from './prismAccount.ts'
-import { PRISM_DECISION_RULES, PRISM_DECISION_SCHEMA } from './prismDecisionRules.ts'
+import { PRISM_DECISION_RULES, PRISM_DECISION_SCHEMA, PRISM_EVIDENCE_RULES, PRISM_FACTOR_LEGEND, PRISM_RULES_VERSION } from './prismDecisionRules.ts'
 import { createHash } from 'node:crypto'
 import { canonical } from './backup.ts'
 
@@ -125,6 +125,7 @@ const compileInput = (inputs: PrismInputs, withNews = true): string => {
     inputs.account || '—（未取到账户快照）',
     ...(inputs.tech !== undefined && inputs.tech.trim() !== '' ? [inputs.tech] : []),
     ...(inputs.factors !== undefined && inputs.factors.trim() !== '' ? [inputs.factors] : []),
+    PRISM_FACTOR_LEGEND,
     ...(inputs.candidates !== undefined && inputs.candidates.trim() !== '' ? [inputs.candidates] : []),
     ...(inputs.limits !== undefined && inputs.limits.trim() !== '' ? [inputs.limits] : []),
     ...(inputs.drawdown !== undefined && inputs.drawdown.trim() !== '' ? [inputs.drawdown] : []),
@@ -163,6 +164,8 @@ export async function runPrismAnalysis(
     decision: null,
     error: null,
     codeVersion: prismCodeVersion(),
+    promptVersion: PRISM_RULES_VERSION,
+    rulesHash: createHash('sha256').update(PRISM_RULES_VERSION + '\n' + PRISM_DECISION_RULES + '\n' + PRISM_FACTOR_LEGEND + '\n' + PRISM_EVIDENCE_RULES).digest('hex').slice(0, 16),
     mandateHash: mandateHashOf(store.skeleton(), store.settings() as unknown as Record<string, unknown>),
   }
   if (resolved.llm === null || resolved.info.provider === null || resolved.info.model === null) {
@@ -216,6 +219,7 @@ export async function runPrismAnalysis(
         content: `${contextNoNews}\n\n${inputs.autoT !== undefined && inputs.autoT.trim() !== '' ? inputs.autoT + '\n\n' : ''}【四路结论】\n${digest}\n\n【任务】把四路结论汇总成 3 行：结论 / 分歧 / 盯什么；每行不超过 50 字，不要编号、不要加粗。` +
           '\n仓位上限一律「回显」【约束（用户配置，硬边界）】里的值：limits.singlePct = 单票上限、limits.totalPct = 最大总仓位（未设置 ⇒ 写 95，默认值），不得自行计算或改写；引擎按权威值裁剪。' +
           '\n【强制·因子表】技术面/波动/位置/动量一律以【因子表】的引擎值为准（前复权、已完成 bar）；不得自行从 K 线重算，缺数写 — + 原因；因子表不构成买卖建议，只作事实依据。' +
+          '\n' + PRISM_EVIDENCE_RULES +
           '\n' + PRISM_DECISION_RULES + '\n' +
           '\n' + PRISM_DECISION_SCHEMA,
       }],
@@ -251,6 +255,8 @@ export async function runPrismAnalysis(
     // R-23：不猜 token，只记录字符与调用次数
     usage: { inputChars: contextAll.length + contextNoNews.length * 3 + (summary?.length ?? 0), outputChars: analyses.reduce((n, a) => n + (a.text?.length ?? 0), 0) + (summary?.length ?? 0), calls: 5 },
     codeVersion: base.codeVersion,
+    promptVersion: base.promptVersion,
+    rulesHash: base.rulesHash,
     mandateHash: base.mandateHash,
   }
   await store.saveRun(run)

@@ -11,6 +11,17 @@
 
 ---
 
+## v0.271.1 — 提示词 rules-v3：因子释义与证据分层
+
+`npm run check` 全量 + build 73 + `tsc` 0。
+
+- 新增 `PRISM_FACTOR_LEGEND`：ADX/DI、BBW、MFI、OBV、RVOL 的解释与禁止阈值句式；由 `compileInput` 注入全部 5 次调用；
+- 新增 `PRISM_EVIDENCE_RULES`：权限分层、冲突全序、反重复计票、因果三件套；注入汇总请求；
+- `PrismRun` 增加 `promptVersion`/`rulesHash`，可追溯本轮提示词版本；
+- 因子表标签改为 `ADX14/+DI/−DI`、`BBW20`、`MFI14`、`OBV20`、`RVOL(昨)` 并带 `截至 barDate`；删除无来源的 52 周字段；
+- MFI 缺量 bar 改为直接 `null`；因子表增加 `barDate`；
+- 新增 rules-v3 提示词回归测试。
+
 ## v0.271.0 — 因子库 P1（TA-Lib 参考）
 
 `npm run check` 全量 + build 73 + `tsc` 0。

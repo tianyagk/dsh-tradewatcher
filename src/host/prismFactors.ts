@@ -53,6 +53,8 @@ export interface FactorMetrics {
   mfi14?: number | null
   obvSlope20?: number | null
   rvolDaily?: number | null
+  /** 最后一根已完成 bar 的日期（截至口径） */
+  barDate?: string
   /** 实际使用的已完成 bar 数 */
   bars: number
 }
@@ -218,6 +220,7 @@ export function factorMetricsOf(bars: readonly DayBar[], assetType: AssetType, c
     distLimitUpPct,
     distLimitDownPct,
     ...talibFactorsOf(use),
+    barDate: last.date,
     bars: use.length,
   }
 }
